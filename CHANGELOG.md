@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.2.0 (2026-12-02)
+
+Runtime and dependency upgrades; no tool changes.
+
+### Changed
+
+- Node 24 LTS: the image is `node:24-alpine`, CI runs on 24 and `engines.node` is `>=24` (was `>=22`). Running from source on Node 22 is no longer supported.
+- Dependencies: express 5.3, @hono/node-server 2.1.8, and lockfile fixes for the open security advisories (vite, @vitest/mocker, source-map-js, cross-spawn).
+- Development: vitest 5, msw 3, eslint 10, vite 8.
+
 ## v1.1.0 (2026-11-04)
 
 Adds Transmission: four tools, enabled by `TRANSMISSION_URL` alone (96 tools with the four arrs, 97 with Tautulli). Nothing is removed or renamed.
