@@ -1,10 +1,10 @@
 import { HttpResponse, http } from 'msw';
 import { setupServer } from 'msw/node';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createTransmissionClient } from '../../src/transmission/client.js';
 
 const server = setupServer();
-beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 
@@ -147,15 +147,24 @@ describe('TransmissionClient', () => {
   });
 
   it('does not report an unreadable body as invalid JSON', async () => {
+    // msw 3 reads a mocked body before handing the response over, so a stream
+    // that errors mid-read surfaces as a network error there. Stub fetch for
+    // this one call to get headers first and a body that fails on read.
     const broken = new ReadableStream({
       start(controller) {
         controller.error(new Error('socket hang up'));
       },
     });
-    server.use(http.post(URL, () => new HttpResponse(broken, { status: 200 })));
-    await expect(createTransmissionClient(config).getTorrents(['name'])).rejects.toThrow(
-      /could not be read/,
-    );
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(broken, { status: 200 }));
+    try {
+      await expect(createTransmissionClient(config).getTorrents(['name'])).rejects.toThrow(
+        /could not be read/,
+      );
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 
   it('shares one session id between concurrent first calls', async () => {

@@ -5,7 +5,7 @@ import { createSonarrClient } from '../../src/sonarr/client.js';
 import { createSonarrTools } from '../../src/sonarr/tools.js';
 
 const server = setupServer();
-beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 
@@ -119,7 +119,7 @@ describe('sonarr_manual_import', () => {
   });
 
   it('needs exactly one of downloadId or folder, before any request', async () => {
-    // No handlers: any request would fail with onUnhandledRequest: 'error'.
+    // No handlers: any request would fail with onUnhandledFrame: 'error'.
     await expect(tool().handler({})).rejects.toThrow(/exactly one of downloadId or folder/);
     await expect(tool().handler({ downloadId: 'H', folder: '/downloads' })).rejects.toThrow(
       /exactly one of downloadId or folder/,

@@ -12,7 +12,7 @@ const server = setupServer();
 // The command queue the file-moving tools read before and after a move; empty here.
 const commandHandler = () => http.get(`${base}/command`, () => HttpResponse.json([]));
 const commandList = { method: 'GET', path: '/api/v3/command', query: {} };
-beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 beforeEach(() => server.use(commandHandler()));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
