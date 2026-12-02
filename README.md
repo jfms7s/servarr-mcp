@@ -8,7 +8,7 @@ This server reaches Sonarr and Radarr at their `/api/v3` endpoints, and Prowlarr
 
 ## Install
 
-**Prerequisites:** Node.js 22 or later.
+**Prerequisites:** Node.js 24 or later.
 
 ### From Source
 
@@ -395,7 +395,7 @@ This is a sensitive credential — treat it like a password. Do not commit it to
 
 ### Prerequisites
 
-- Node.js 22 or later
+- Node.js 24 or later
 - npm 10+
 
 ### Running Tests
