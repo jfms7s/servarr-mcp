@@ -4,7 +4,7 @@
 # dependency tree is native: if a native dependency is ever added, the deps stage must
 # move back to the target platform. The digest pins the multi-arch index (both arches);
 # Dependabot keeps it current.
-FROM --platform=$BUILDPLATFORM node:22-alpine@sha256:fe4f6d74e20370acb04ad889077d14d0f64a9c8ea6a42bc60cddf1e844699914 AS build
+FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS build
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci
@@ -12,13 +12,13 @@ COPY tsconfig.json ./
 COPY src ./src
 RUN npm run build
 
-FROM --platform=$BUILDPLATFORM node:22-alpine@sha256:fe4f6d74e20370acb04ad889077d14d0f64a9c8ea6a42bc60cddf1e844699914 AS deps
+FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS deps
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
 # The runtime stage runs nothing, so it needs no emulation either: it only copies.
-FROM node:22-alpine@sha256:fe4f6d74e20370acb04ad889077d14d0f64a9c8ea6a42bc60cddf1e844699914
+FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c
 WORKDIR /app
 ENV NODE_ENV=production
 COPY package*.json ./
@@ -27,7 +27,7 @@ COPY --from=build /app/dist ./dist
 # Numeric, not `USER node`. A Kubernetes runAsNonRoot check cannot resolve a
 # user *name* to a uid, so it refuses to start a container whose image
 # declares one: "has runAsNonRoot and image has non-numeric user (node),
-# cannot verify user is non-root". 1000:1000 is what node:22-alpine's own
+# cannot verify user is non-root". 1000:1000 is what node:24-alpine's own
 # `node` user already resolves to, so this changes nothing but the encoding.
 USER 1000:1000
 EXPOSE 3000
