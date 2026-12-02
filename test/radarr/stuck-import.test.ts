@@ -7,7 +7,7 @@ import { createRadarrTools } from '../../src/radarr/tools.js';
 import type { QueueRecord } from '../../src/radarr/types.js';
 
 const server = setupServer();
-beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 

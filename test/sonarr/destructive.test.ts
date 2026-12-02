@@ -9,7 +9,7 @@ import { createSonarrTools } from '../../src/sonarr/tools.js';
 // server is what is asserted, not what the tool hands to a mocked client.
 
 const server = setupServer();
-beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 

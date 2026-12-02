@@ -30,13 +30,13 @@
     "@modelcontextprotocol/client": "^2.4.0",
     "@types/express": "^5.0.6",
     "@types/node": "^24.19.4",
-    "@vitest/coverage-v8": "4.1.11",
+    "@vitest/coverage-v8": "5.1.2",
     "eslint": "^9.39.5",
-    "msw": "^2.15.0",
+    "msw": "^3.0.8",
     "prettier": "^3.9.10",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.72.1",
-    "vitest": "^4.1.11"
+    "vitest": "^5.1.2"
   },
   "repository": {
     "type": "git",
