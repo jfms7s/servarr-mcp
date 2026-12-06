@@ -157,6 +157,23 @@ describe('createArrClient timeouts', () => {
     expect(error.detail).toContain('no response within');
   });
 
+  it('reports a connection dropped mid-body as an ArrApiError with no status or URL', async () => {
+    const baseUrl = await listen(
+      http.createServer((_req, res) => {
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': '100' });
+        res.write('{"ok":', () => res.socket?.destroy());
+      }),
+    );
+    const error = (await client(baseUrl, 5_000)
+      .get('/series')
+      .catch((e: unknown) => e)) as ArrApiError;
+    expect(error).toBeInstanceOf(ArrApiError);
+    expect(error.status).toBeUndefined();
+    expect(error.detail).toMatch(/^response body could not be read: /);
+    expect(error.detail).not.toContain('no response within');
+    expect(error.message).not.toContain(baseUrl);
+  });
+
   it('still succeeds for a slow server within the timeout', async () => {
     const baseUrl = await listen(delayedJson(50));
     await expect(client(baseUrl, 1_000).get('/series')).resolves.toEqual({ ok: true });

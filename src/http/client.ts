@@ -90,6 +90,12 @@ function isTimeout(error: unknown): boolean {
   return named(error) || (error instanceof Error && named(error.cause));
 }
 
+/** fetch wraps the OS-level error (ECONNREFUSED and the like) as the cause of a vaguer one. */
+function causeDetail(cause: unknown): string {
+  const inner = cause instanceof Error && cause.cause instanceof Error ? cause.cause : cause;
+  return inner instanceof Error ? inner.message : String(inner);
+}
+
 /**
  * An HTTP client for a Servarr-style API. It assumes `X-Api-Key` header auth and Servarr-style
  * error bodies (a validation-failure array, or an object with message/error/title). Overseerr
@@ -162,9 +168,13 @@ export function createArrClient(options: ArrClientOptions): ArrHttpClient {
     } catch (cause) {
       if (wasCancelled()) throw cancelledError();
       if (isTimeout(cause)) throw timedOut();
-      const inner = cause instanceof Error && cause.cause instanceof Error ? cause.cause : cause;
-      const detail = inner instanceof Error ? inner.message : String(inner);
-      throw new ArrApiError({ product, baseUrl, method, path: apiPath, detail });
+      throw new ArrApiError({
+        product,
+        baseUrl,
+        method,
+        path: apiPath,
+        detail: causeDetail(cause),
+      });
     }
 
     if (!response.ok) {
@@ -186,7 +196,14 @@ export function createArrClient(options: ArrClientOptions): ArrHttpClient {
     } catch (cause) {
       if (wasCancelled()) throw cancelledError();
       if (isTimeout(cause)) throw timedOut();
-      throw cause;
+      // The connection dropped mid-body. No status, so callers read it as a failed connection;
+      // no base URL either, as the server did answer.
+      throw new ArrApiError({
+        product,
+        method,
+        path: apiPath,
+        detail: `response body could not be read: ${causeDetail(cause)}`,
+      });
     }
     if (!text.trim()) return undefined as T;
 

@@ -44,6 +44,11 @@ export interface Series {
     totalEpisodeCount?: number;
     sizeOnDisk: number;
   };
+  /**
+   * Air date of the latest monitored episode that has aired. Sent with the statistics and
+   * left out when no monitored episode has aired yet.
+   */
+  previousAiring?: string;
   added?: string;
   ended?: boolean;
   genres?: string[];

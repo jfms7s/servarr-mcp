@@ -428,6 +428,26 @@ function movieUnreleased(movie: { status: string; isAvailable?: boolean }): stri
   return undefined;
 }
 
+/**
+ * Why a series has nothing to grab yet, or undefined. totalEpisodeCount counts announced
+ * episodes too, so a new show with a schedule is told apart by its status or by having no
+ * previousAiring. Sonarr sends previousAiring with the statistics and only for monitored
+ * episodes, so a series whose aired episodes are all unmonitored also reads as having nothing
+ * to grab. Missing statistics say nothing either way.
+ */
+function seriesUnaired(series: {
+  status?: string;
+  previousAiring?: string;
+  statistics?: { episodeFileCount: number; totalEpisodeCount?: number };
+}): string | undefined {
+  const stats = series.statistics;
+  if (stats === undefined || stats.episodeFileCount !== 0) return undefined;
+  if (series.status?.toLowerCase() === 'upcoming' || stats.totalEpisodeCount === 0)
+    return 'no episode has aired';
+  if (series.previousAiring === undefined) return 'no monitored episode has aired';
+  return undefined;
+}
+
 async function findRecord(
   target: Target,
   clients: TraceClients,
@@ -457,16 +477,13 @@ async function findRecord(
   const files = stats?.episodeFileCount ?? 0;
   const episodes = stats?.episodeCount ?? 0;
   const complete = episodes > 0 && files >= episodes;
-  // episodeCount leaves out unmonitored episodes, so only totalEpisodeCount can say there is
-  // nothing yet. Missing statistics, or an older Sonarr without the field, stays unknown.
-  const unaired = stats?.totalEpisodeCount === 0 && stats.episodeFileCount === 0;
   return {
     arr: 'sonarr',
     id: series.id,
     title: `${series.title} (${series.year})`,
     monitored: series.monitored,
     complete,
-    unreleased: unaired ? 'no episode has aired' : undefined,
+    unreleased: seriesUnaired(series),
     detail:
       `Sonarr id ${series.id}, ${series.monitored ? 'monitored' : 'unmonitored'}, ` +
       `${files}/${episodes} episode files, quality profile ${series.qualityProfileId}` +

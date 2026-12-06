@@ -693,11 +693,44 @@ describe('servarr_trace_title not released yet', () => {
     expect(result.firstBrokenLink).toBe('history');
   });
 
-  it('a series whose episodes are all unmonitored is not read as unaired', async () => {
+  it('an upcoming series with announced episodes is read as unaired', async () => {
     const clients = clientsFor();
     clients.sonarr.listSeries.mockResolvedValue([
       series({
-        statistics: { episodeFileCount: 0, episodeCount: 0, totalEpisodeCount: 10, sizeOnDisk: 0 },
+        status: 'upcoming',
+        statistics: { episodeFileCount: 0, episodeCount: 0, totalEpisodeCount: 8, sizeOnDisk: 0 },
+      }),
+    ]);
+    const result = await trace(clients, { tvdbId: ANDOR_TVDB });
+    expect(stage(result, 'history')?.detail).toBe(
+      'not released yet (no episode has aired); nothing to grab until it is',
+    );
+    expect(result.firstBrokenLink).toBeNull();
+    expect(clients.prowlarr.getIndexerStatus).not.toHaveBeenCalled();
+  });
+
+  it('a continuing series with scheduled episodes but none aired is read as unaired', async () => {
+    const clients = clientsFor();
+    clients.sonarr.listSeries.mockResolvedValue([
+      series({
+        status: 'continuing',
+        statistics: { episodeFileCount: 0, episodeCount: 0, totalEpisodeCount: 8, sizeOnDisk: 0 },
+      }),
+    ]);
+    const result = await trace(clients, { tvdbId: ANDOR_TVDB });
+    expect(stage(result, 'history')?.detail).toBe(
+      'not released yet (no monitored episode has aired); nothing to grab until it is',
+    );
+    expect(result.firstBrokenLink).toBeNull();
+  });
+
+  it('a continuing series with aired episodes and no files is flagged', async () => {
+    const clients = clientsFor();
+    clients.sonarr.listSeries.mockResolvedValue([
+      series({
+        status: 'continuing',
+        previousAiring: '2026-11-30T02:00:00Z',
+        statistics: { episodeFileCount: 0, episodeCount: 3, totalEpisodeCount: 10, sizeOnDisk: 0 },
       }),
     ]);
     const result = await trace(clients, { tvdbId: ANDOR_TVDB });
@@ -711,6 +744,7 @@ describe('servarr_trace_title not released yet', () => {
     const clients = clientsFor();
     clients.sonarr.listSeries.mockResolvedValue([
       series({
+        status: 'upcoming',
         statistics: { episodeFileCount: 2, episodeCount: 0, totalEpisodeCount: 0, sizeOnDisk: 9 },
       }),
     ]);
@@ -720,7 +754,9 @@ describe('servarr_trace_title not released yet', () => {
 
   it('a series without statistics is not read as unaired', async () => {
     const clients = clientsFor();
-    clients.sonarr.listSeries.mockResolvedValue([series({ statistics: undefined })]);
+    clients.sonarr.listSeries.mockResolvedValue([
+      series({ status: 'upcoming', statistics: undefined }),
+    ]);
     const result = await trace(clients, { tvdbId: ANDOR_TVDB });
     expect(stage(result, 'history')?.detail).not.toContain('not released yet');
   });
