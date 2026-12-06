@@ -17,6 +17,35 @@ describe('SonarrClient', () => {
     await expect(client.listSeries()).resolves.toEqual([{ id: 1, title: 'Andor' }]);
   });
 
+  it('queries one series by tvdb id without the cached library', async () => {
+    const seen: Array<string | null> = [];
+    server.use(
+      http.get(url('/series'), ({ request }) => {
+        seen.push(new URL(request.url).searchParams.get('tvdbId'));
+        return HttpResponse.json([{ id: 7, tvdbId: 393189 }]);
+      }),
+    );
+    await client.listSeries({ tvdbId: 393189 });
+    await expect(client.listSeries({ tvdbId: 393189 })).resolves.toEqual([
+      { id: 7, tvdbId: 393189 },
+    ]);
+    // Both calls reach the arr: an id query never comes from the library cache.
+    expect(seen).toEqual(['393189', '393189']);
+  });
+
+  it('gets the history of one series', async () => {
+    let seen: URL | undefined;
+    server.use(
+      http.get(url('/history/series'), ({ request }) => {
+        seen = new URL(request.url);
+        return HttpResponse.json([{ id: 1, seriesId: 7, eventType: 'grabbed' }]);
+      }),
+    );
+    await expect(client.getSeriesHistory(7)).resolves.toHaveLength(1);
+    expect(seen?.pathname).toBe('/api/v3/history/series');
+    expect(seen?.searchParams.get('seriesId')).toBe('7');
+  });
+
   it('gets one series by id', async () => {
     server.use(http.get(url('/series/7'), () => HttpResponse.json({ id: 7, title: 'Severance' })));
     await expect(client.getSeries(7)).resolves.toMatchObject({ id: 7 });

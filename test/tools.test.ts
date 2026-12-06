@@ -67,6 +67,29 @@ describe('buildTools', () => {
     expect(names).toHaveLength(21);
   });
 
+  it('registers servarr_trace_title when Sonarr or Radarr is configured, and only then', () => {
+    const has = (
+      config: Pick<ServarrConfig, 'sonarr' | 'radarr' | 'prowlarr' | 'overseerr' | 'transmission'>,
+    ) => buildTools({ ...base, ...config }).some((t) => t.name === 'servarr_trace_title');
+    expect(has({ sonarr: instance })).toBe(true);
+    expect(has({ radarr: instance })).toBe(true);
+    expect(has({ radarr: instance, prowlarr: instance, overseerr: instance })).toBe(true);
+    expect(has({ prowlarr: instance })).toBe(false);
+    expect(has({ overseerr: instance })).toBe(false);
+    expect(has({ prowlarr: instance, overseerr: instance })).toBe(false);
+    expect(has({ transmission: { baseUrl: 'http://localhost', apiKey: '' } })).toBe(false);
+  });
+
+  it('marks servarr_trace_title read-only', () => {
+    const tool = buildTools({ ...base, radarr: instance }).find(
+      (t) => t.name === 'servarr_trace_title',
+    );
+    expect(tool && annotationsFor(tool.effect)).toEqual({
+      readOnlyHint: true,
+      destructiveHint: false,
+    });
+  });
+
   describe('effects and annotations', () => {
     const all = buildTools({
       ...base,

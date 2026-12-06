@@ -10,12 +10,14 @@ const instance = { baseUrl: 'http://localhost', apiKey: 'k' };
 const base: ServarrConfig = { transport: 'stdio', port: 3000, host: '127.0.0.1' };
 
 function surface(product: 'sonarr' | 'radarr') {
-  return buildTools({ ...base, [product]: instance }).map((tool) => ({
-    name: tool.name,
-    effect: tool.effect,
-    description: tool.description,
-    input: z.toJSONSchema(z.object(tool.inputSchema)),
-  }));
+  return buildTools({ ...base, [product]: instance })
+    .filter((tool) => tool.name.startsWith(`${product}_`))
+    .map((tool) => ({
+      name: tool.name,
+      effect: tool.effect,
+      description: tool.description,
+      input: z.toJSONSchema(z.object(tool.inputSchema)),
+    }));
 }
 
 describe('arr tool surface', () => {

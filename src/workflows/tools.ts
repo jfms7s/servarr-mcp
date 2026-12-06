@@ -1,6 +1,7 @@
 import type { ToolDefinition } from '../mcp/types.js';
 import type { ProductClients } from '../products.js';
 import { createCleanupReportTool } from './cleanup.js';
+import { createTraceTool } from './trace.js';
 
 /**
  * Tools that span products, each registered only when the products it needs are configured.
@@ -14,6 +15,16 @@ export function createWorkflowTools(clients: ProductClients): ToolDefinition[] {
         tautulli: clients.tautulli,
         radarr: clients.radarr,
         sonarr: clients.sonarr,
+      }),
+    );
+  }
+  if (clients.radarr || clients.sonarr) {
+    tools.push(
+      createTraceTool({
+        radarr: clients.radarr,
+        sonarr: clients.sonarr,
+        prowlarr: clients.prowlarr,
+        overseerr: clients.overseerr,
       }),
     );
   }

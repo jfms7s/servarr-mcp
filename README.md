@@ -223,7 +223,7 @@ A compromised bearer token gives an attacker complete control to delete your lib
 
 ## Tools
 
-This server exposes 92 tools across the four arr products, plus 4 for Transmission and `servarr_media_cleanup_report` when Tautulli is configured (97 with everything).
+This server exposes 92 tools across the four arr products, plus 4 for Transmission, `servarr_trace_title` when Sonarr or Radarr is configured, and `servarr_media_cleanup_report` when Tautulli is configured (98 with everything).
 
 ### Sonarr (31 tools)
 
@@ -350,13 +350,28 @@ Overseerr and Jellyseerr merged into [Seerr](https://github.com/seerr-team/seerr
 
 A Sonarr or Radarr queue item's `downloadId` is the torrent hash: pass it as `hash` to find out why a download is stalled (no peers, a tracker error, a full disk). `stalled` means unfinished, not paused, with no connected peer.
 
-### Cross-product (1 tool, with Tautulli)
+### Cross-product (2 tools)
 
 | Tool | Purpose |
 |------|---------|
+| `servarr_trace_title` | Answer "where is X and what is stuck?" for one movie or series: the Overseerr request, the Radarr/Sonarr record, its history and queue, and Prowlarr indexer status, naming the first broken link. Needs Sonarr or Radarr. Read-only |
 | `servarr_media_cleanup_report` | Rank movies and shows nobody has played in `unwatchedDays` (default 365) by size on disk, with the Radarr/Sonarr id and the tool that deletes them. Read-only |
 
 `servarr_media_cleanup_report` reads Tautulli's libraries and play history and joins each Plex item to Radarr (movies) or Sonarr (shows): by TMDB or TVDB id when Plex's guid carries one (older Plex agents), else by title and year. Every row says how it matched in `matchedBy` (`tmdb`, `tvdb` or `title`); check the `title` ones before deleting. Plex items that match nothing, or whose title and year match more than one arr item, are listed under `unmatched` with a reason. All Plex copies of a title (a 4K library next to the main one) count as one, so a copy watched recently keeps the item off the list; a recently played copy that matches no single arr item holds back every arr item with the same title, whatever its year. Titles compare without case, accents, punctuation or a leading "The"/"A"/"An". Sizes are the arr's `sizeOnDisk`. The report deletes nothing: each row names `deleteWith` (`radarr_delete_movie` or `sonarr_delete_series`), which previews first and deletes files only with `confirmDeleteFiles: true`. Options: `minSizeGb`, `mediaType` (`movie`, `show`, `all`) and `limit` (default 50, at most 100, for both `items` and `unmatched`; the totals count everything).
+
+`servarr_trace_title` takes exactly one of `title`, `tmdbId`, `tvdbId` or `overseerrRequestId`, plus an optional `mediaType` (`movie` or `tv`; with `tmdbId`, `tv` traces a show, and Overseerr maps it to a TVDB id). A `title` is only turned into an id, through Overseerr search when it is configured and the Radarr/Sonarr lookup otherwise; when it matches more than one title the result lists up to 10 `candidates` and stops. The trace runs these stages, each `{ stage, ok, detail }` with `ok: null` when the product is not configured or the stage was not needed:
+
+| Stage | Fails when |
+|---|---|
+| `input` | The title matched nothing, or the request id does not exist |
+| `request` | The Overseerr request is pending, declined (the trace stops) or failed |
+| `record` | No Radarr movie / Sonarr series has the id (the trace stops), or it is unmonitored |
+| `history` | The latest event is `downloadFailed`/`importFailed` |
+| `queue` | An item is `importPending`, `importBlocked` or `failedPending`, or carries status messages |
+| `indexers` | Nothing on disk, grabbed or queued, and Prowlarr has an indexer disabled (only checked then) |
+| `history` | Nothing on disk, grabbed or queued, and the indexers are fine or Prowlarr is not configured |
+
+`firstBrokenLink` is the first stage with `ok: false`, or `null` when nothing failed (then the last stage says "available" or how far the download is). The record is found by id (`GET /movie?tmdbId=`, `GET /series?tvdbId=`), not by downloading the library. The history stage carries the latest 10 events as the same redacted summaries `*_get_history` returns; the queue stage carries the record's queue items, with `downloadId` for `*_manual_import` and Transmission. TV is traced at series level: `sonarr_get_wanted_missing` and `sonarr_list_episodes` name the missing episodes. Without Overseerr the request stage is skipped; without Prowlarr the indexer stage is.
 
 ### Organising a library
 

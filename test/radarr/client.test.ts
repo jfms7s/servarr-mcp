@@ -17,6 +17,35 @@ describe('RadarrClient', () => {
     await expect(client.listMovies()).resolves.toEqual([{ id: 1, title: 'Dune' }]);
   });
 
+  it('queries one movie by tmdb id without the cached library', async () => {
+    const seen: Array<string | null> = [];
+    server.use(
+      http.get(url('/movie'), ({ request }) => {
+        seen.push(new URL(request.url).searchParams.get('tmdbId'));
+        return HttpResponse.json([{ id: 12, tmdbId: 438631 }]);
+      }),
+    );
+    await client.listMovies({ tmdbId: 438631 });
+    await expect(client.listMovies({ tmdbId: 438631 })).resolves.toEqual([
+      { id: 12, tmdbId: 438631 },
+    ]);
+    // Both calls reach the arr: an id query never comes from the library cache.
+    expect(seen).toEqual(['438631', '438631']);
+  });
+
+  it('gets the history of one movie', async () => {
+    let seen: URL | undefined;
+    server.use(
+      http.get(url('/history/movie'), ({ request }) => {
+        seen = new URL(request.url);
+        return HttpResponse.json([{ id: 1, movieId: 12, eventType: 'grabbed' }]);
+      }),
+    );
+    await expect(client.getMovieHistory(12)).resolves.toHaveLength(1);
+    expect(seen?.pathname).toBe('/api/v3/history/movie');
+    expect(seen?.searchParams.get('movieId')).toBe('12');
+  });
+
   it('gets one movie by id', async () => {
     server.use(http.get(url('/movie/4'), () => HttpResponse.json({ id: 4, title: 'Arrival' })));
     await expect(client.getMovie(4)).resolves.toMatchObject({ id: 4 });
