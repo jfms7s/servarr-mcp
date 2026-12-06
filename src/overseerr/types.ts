@@ -8,6 +8,7 @@ export interface MediaInfo {
   id: number;
   tmdbId?: number;
   tvdbId?: number;
+  mediaType?: string; // 'movie' | 'tv'
   status: number; // 1 unknown, 2 pending, 3 processing, 4 partially_available, 5 available, 6 deleted
   requests?: MediaRequest[];
   createdAt?: string;
@@ -88,6 +89,7 @@ export interface TvDetails {
   networks?: Array<{ id: number; name: string }>;
   seasons?: SeasonSummary[];
   mediaInfo?: MediaInfo;
+  externalIds?: { tvdbId?: number; imdbId?: string };
 }
 
 export interface RequestUser {
@@ -99,7 +101,8 @@ export interface RequestUser {
 
 export interface MediaRequest {
   id: number;
-  status: number; // 1 pending, 2 approved, 3 declined
+  status: number; // 1 pending, 2 approved, 3 declined (Seerr adds 4 failed, 5 completed)
+  type?: string; // 'movie' | 'tv'
   media?: MediaInfo;
   createdAt: string;
   updatedAt: string;

@@ -60,6 +60,8 @@ export interface WantedOptions extends PageParams {
 export interface ListSeriesOptions {
   /** Skip the cached library and download it again. */
   refresh?: boolean;
+  /** Only the series with this TVDB id (0 or 1 rows); asks Sonarr directly, never the cache. */
+  tvdbId?: number;
 }
 
 /** Commands that change what GET /series returns once they run. */
@@ -81,6 +83,7 @@ export interface SonarrClient {
   /**
    * The whole library, cached for LIBRARY_TTL_MS. Every write through this client
    * invalidates it; changes made elsewhere show up once the TTL passes or with refresh.
+   * With tvdbId, only that series, fetched fresh (GET /series?tvdbId=).
    */
   listSeries(options?: ListSeriesOptions): Promise<Series[]>;
   getSeries(id: number): Promise<Series>;
@@ -99,6 +102,8 @@ export interface SonarrClient {
   getQueue(options?: QueueOptions): Promise<PagedResponse<QueueRecord>>;
   deleteQueueItem(id: number, options?: DeleteQueueItemOptions): Promise<void>;
   getHistory(options?: HistoryOptions): Promise<PagedResponse<HistoryRecord>>;
+  /** GET /history/series: every history event for one series, unpaged. */
+  getSeriesHistory(seriesId: number): Promise<HistoryRecord[]>;
   getWantedMissing(options?: WantedOptions): Promise<PagedResponse<Episode>>;
   /** Episodes with a file below the quality profile's cutoff: the upgrade list. */
   getWantedCutoff(options?: WantedOptions): Promise<PagedResponse<Episode>>;
@@ -137,6 +142,7 @@ export function createSonarrClient(config: InstanceConfig): SonarrClient {
 
   return {
     listSeries: (options) => {
+      if (options?.tvdbId !== undefined) return http.get('/series', { tvdbId: options.tvdbId });
       if (options?.refresh) library.invalidate();
       return library.get();
     },
@@ -160,6 +166,7 @@ export function createSonarrClient(config: InstanceConfig): SonarrClient {
     getQueue: (options) => http.get('/queue', { ...options }),
     deleteQueueItem: (id, options) => http.del(`/queue/${id}`, { ...options }),
     getHistory: (options) => http.get('/history', { ...options }),
+    getSeriesHistory: (seriesId) => http.get('/history/series', { seriesId }),
     getWantedMissing: (options) => http.get('/wanted/missing', { ...options }),
     getWantedCutoff: (options) => http.get('/wanted/cutoff', { ...options }),
     getBlocklist: (options) => http.get('/blocklist', { ...options }),

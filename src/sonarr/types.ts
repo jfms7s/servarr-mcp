@@ -36,7 +36,19 @@ export interface Series {
   tags: number[];
   seasons: Season[];
   seasonFolder?: boolean;
-  statistics?: { episodeFileCount: number; episodeCount: number; sizeOnDisk: number };
+  statistics?: {
+    episodeFileCount: number;
+    /** Monitored episodes that have aired, plus any with a file. */
+    episodeCount: number;
+    /** Every episode Sonarr knows of, monitored or not, aired or not. */
+    totalEpisodeCount?: number;
+    sizeOnDisk: number;
+  };
+  /**
+   * Air date of the latest monitored episode that has aired. Sent with the statistics and
+   * left out when no monitored episode has aired yet.
+   */
+  previousAiring?: string;
   added?: string;
   ended?: boolean;
   genres?: string[];

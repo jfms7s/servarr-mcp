@@ -54,6 +54,8 @@ export interface HistoryOptions extends PageParams {
 export interface ListMoviesOptions {
   /** Skip the cached library and download it again. */
   refresh?: boolean;
+  /** Only the movie with this TMDB id (0 or 1 rows); asks Radarr directly, never the cache. */
+  tmdbId?: number;
 }
 
 /** Commands that change what GET /movie returns once they run. */
@@ -80,6 +82,7 @@ export interface RadarrClient {
   /**
    * The whole library, cached for LIBRARY_TTL_MS. Every write through this client
    * invalidates it; changes made elsewhere show up once the TTL passes or with refresh.
+   * With tmdbId, only that movie, fetched fresh (GET /movie?tmdbId=).
    */
   listMovies(options?: ListMoviesOptions): Promise<Movie[]>;
   getMovie(id: number): Promise<Movie>;
@@ -97,6 +100,8 @@ export interface RadarrClient {
   getQueue(options?: QueueOptions): Promise<PagedResponse<QueueRecord>>;
   deleteQueueItem(id: number, options?: DeleteQueueItemOptions): Promise<void>;
   getHistory(options?: HistoryOptions): Promise<PagedResponse<HistoryRecord>>;
+  /** GET /history/movie: every history event for one movie, unpaged. */
+  getMovieHistory(movieId: number): Promise<HistoryRecord[]>;
   getWantedMissing(options?: PageParams): Promise<PagedResponse<Movie>>;
   /** Movies with a file below the quality profile's cutoff: the upgrade list. */
   getWantedCutoff(options?: PageParams): Promise<PagedResponse<Movie>>;
@@ -131,6 +136,7 @@ export function createRadarrClient(config: InstanceConfig): RadarrClient {
 
   return {
     listMovies: (options) => {
+      if (options?.tmdbId !== undefined) return http.get('/movie', { tmdbId: options.tmdbId });
       if (options?.refresh) library.invalidate();
       return library.get();
     },
@@ -151,6 +157,7 @@ export function createRadarrClient(config: InstanceConfig): RadarrClient {
     getQueue: (options) => http.get('/queue', { ...options }),
     deleteQueueItem: (id, options) => http.del(`/queue/${id}`, { ...options }),
     getHistory: (options) => http.get('/history', { ...options }),
+    getMovieHistory: (movieId) => http.get('/history/movie', { movieId }),
     getWantedMissing: (options) => http.get('/wanted/missing', { ...options }),
     getWantedCutoff: (options) => http.get('/wanted/cutoff', { ...options }),
     getBlocklist: (options) => http.get('/blocklist', { ...options }),
