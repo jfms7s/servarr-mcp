@@ -464,3 +464,20 @@ export SONARR_API_KEY=your-key
 
 node dist/index.js
 ```
+
+## Mutation testing
+
+[StrykerJS](https://stryker-mutator.io/) with the Vitest runner checks that the tests fail when the code changes. The config is `stryker.config.mjs`.
+
+```bash
+mkdir -p ~/.cache/mutation-tmp
+TMPDIR=~/.cache/mutation-tmp npm run test:mutation
+```
+
+- **Scope:** all of `src/` except the entry point and the MCP server/transport glue (`src/index.ts`, `src/mcp/server.ts`, `src/mcp/transport.ts`). The list is in `stryker.config.mjs` and repeated in the workflow's `paths:` and diff step; change all three together.
+- **Baseline:** 78.4% on 2026-12-05 (3,953 mutants: 3,096 killed, 5 timed out, 728 survived, 124 not covered; 108 static mutants ignored, no runtime errors; about 11 minutes locally with concurrency 2).
+- **Static mutants** (module-level values such as the zod schemas) are skipped with `ignoreStatic: true`: each one reruns the whole suite. The score is a lower bound because of `ignoreStatic`; the tracked survivors are confirmed without it.
+- **Threshold:** `thresholds.break` is 73 (baseline floor minus 5): the run fails below it. Raise it as the score improves; don't lower it to get a red run through.
+- **Report:** `reports/mutation/index.html` (and `mutation.json`). Runs are incremental: `reports/mutation/stryker-incremental.json` lets the next local run retest only what changed. Delete it for a clean run.
+- **CI:** `.github/workflows/mutation.yml` runs the full scope every Tuesday at 04:17 UTC (and on demand with `gh workflow run mutation.yml`) and uploads the `mutation-report` artifact. On pull requests it mutates only the changed files in scope and only reports; it never blocks a merge.
+- **Equivalent mutants:** when a surviving mutant can't change behaviour, disable it on the line above with a reason, for example `// Stryker disable next-line EqualityOperator: the list is never empty here`. Don't disable a mutant just because no test catches it; add the test.
