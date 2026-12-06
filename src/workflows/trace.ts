@@ -75,6 +75,7 @@ const MAX_EVENTS = 10;
 const MAX_CANDIDATES = 10;
 const QUEUE_PAGE_SIZE = 200;
 const MAX_QUEUE_PAGES = 10;
+const MAX_QUEUE_ITEMS = 20;
 const FAILURE_EVENTS = new Set(['downloadfailed', 'importfailed']);
 const STUCK_STATES = new Set(['importpending', 'importblocked', 'failedpending']);
 const REQUEST_STATUS: Record<number, string> = {
@@ -99,6 +100,23 @@ const yearOf = (date: string | undefined) => {
   return Number.isFinite(year) && year > 0 ? year : undefined;
 };
 const isNotFound = (error: unknown) => error instanceof ArrApiError && error.status === 404;
+
+/**
+ * A stage detail for a product call that failed. Names the status or the error class only:
+ * the error message can carry a path or base URL, which the trace does not repeat.
+ */
+function unreachable(product: string, error: unknown): string {
+  let why: string;
+  if (error instanceof ArrApiError) {
+    if (error.status !== undefined) why = `HTTP ${error.status}`;
+    else if (error.detail.startsWith('no response within')) why = 'timeout';
+    else if (error.detail === 'request cancelled by the client') why = 'cancelled';
+    else why = 'connection failed';
+  } else {
+    why = error instanceof Error ? error.name : 'unknown error';
+  }
+  return `${product} unreachable: ${why}`;
+}
 
 /** The id the trace follows, resolved from whichever input was given. */
 interface Target {
@@ -191,10 +209,15 @@ async function resolveTarget(input: TraceInput, clients: TraceClients): Promise<
       throw error;
     }
     const media = request.media;
-    const inferred = request.type ?? media?.mediaType;
+    const raw = request.type ?? media?.mediaType;
+    const inferred = raw === 'tv' || raw === 'movie' ? raw : undefined;
+    if (inferred && input.mediaType && input.mediaType !== inferred)
+      throw new Error(
+        `mediaType ${input.mediaType} does not match Overseerr request ` +
+          `${input.overseerrRequestId}, which is a ${inferred} request: leave out mediaType`,
+      );
     const mediaType: TraceMediaType =
-      input.mediaType ??
-      (inferred === 'tv' || inferred === 'movie' ? inferred : media?.tvdbId ? 'tv' : 'movie');
+      inferred ?? input.mediaType ?? (media?.tvdbId ? 'tv' : 'movie');
     return {
       target: {
         mediaType,
@@ -208,19 +231,38 @@ async function resolveTarget(input: TraceInput, clients: TraceClients): Promise<
   return { target: { mediaType: input.mediaType ?? 'movie', tmdbId: input.tmdbId } };
 }
 
-const latestRequest = (requests: MediaRequest[] | undefined) =>
-  requests?.length
-    ? requests.reduce((latest, r) => (r.createdAt > latest.createdAt ? r : latest))
-    : undefined;
+/** Request statuses worth naming when they sit behind a newer request. */
+const UNSETTLED_STATUSES = new Set([1, 3, 4]);
+
+/** The newest request, and the older ones still pending, declined or failed. */
+function splitRequests(requests: MediaRequest[] | undefined): {
+  latest?: MediaRequest;
+  others: MediaRequest[];
+} {
+  if (!requests?.length) return { others: [] };
+  const latest = requests.reduce((newest, r) => (r.createdAt > newest.createdAt ? r : newest));
+  return {
+    latest,
+    others: requests.filter((r) => r !== latest && UNSETTLED_STATUSES.has(r.status)),
+  };
+}
+
+const requestLabel = (status: number) => REQUEST_STATUS[status] ?? `status ${status}`;
 
 interface RequestOutcome {
   stage: TraceStage;
   /** Declined: nothing downstream is meaningful. */
   stop: boolean;
   status?: number;
+  /** Status 4 only: the stage as it reads once the arr shows the title on disk. */
+  staleFailure?: TraceStage;
 }
 
-function judgeRequest(request: MediaRequest | undefined, media?: MediaInfo): RequestOutcome {
+function judgeRequest(
+  request: MediaRequest | undefined,
+  media?: MediaInfo,
+  others: MediaRequest[] = [],
+): RequestOutcome {
   if (!request)
     return {
       stage: {
@@ -230,51 +272,54 @@ function judgeRequest(request: MediaRequest | undefined, media?: MediaInfo): Req
       },
       stop: false,
     };
-  const label = REQUEST_STATUS[request.status] ?? `status ${request.status}`;
+  const label = requestLabel(request.status);
   const mediaStatus = media?.status ?? request.media?.status;
   const mediaLabel =
     mediaStatus === undefined ? '' : `, media ${MEDIA_STATUS[mediaStatus] ?? mediaStatus}`;
   const by = request.requestedBy?.displayName ?? request.requestedBy?.username;
   const who = by ? ` by ${by}` : '';
   const head = `request ${request.id}${who}`;
+  const also = others.length
+    ? `; also ${others.length} other ${others.length === 1 ? 'request' : 'requests'}: ` +
+      others.map((r) => `request ${r.id} ${requestLabel(r.status)}`).join(', ')
+    : '';
+  const stage = (ok: boolean, detail: string): TraceStage => ({
+    stage: 'request',
+    ok,
+    detail: detail + also,
+  });
   switch (request.status) {
     case 1:
       return {
-        stage: {
-          stage: 'request',
-          ok: false,
-          detail: `${head} pending approval since ${day(request.createdAt)}; approve it with overseerr_update_request_status`,
-        },
+        stage: stage(
+          false,
+          `${head} pending approval since ${day(request.createdAt)}; approve it with overseerr_update_request_status`,
+        ),
         stop: false,
         status: 1,
       };
     case 3:
       return {
-        stage: {
-          stage: 'request',
-          ok: false,
-          detail: `${head} declined ${day(request.updatedAt)}`,
-        },
+        stage: stage(false, `${head} declined ${day(request.updatedAt)}`),
         stop: true,
         status: 3,
       };
     case 4:
       return {
-        stage: {
-          stage: 'request',
-          ok: false,
-          detail: `${head} failed ${day(request.updatedAt)}: Overseerr could not send it on${mediaLabel}; overseerr_retry_request retries it`,
-        },
+        stage: stage(
+          false,
+          `${head} failed ${day(request.updatedAt)}: Overseerr could not send it on${mediaLabel}; overseerr_retry_request retries it`,
+        ),
         stop: false,
         status: 4,
+        staleFailure: stage(
+          true,
+          `${head} marked failed ${day(request.updatedAt)} in Overseerr${mediaLabel}, but the title is on disk; nothing to retry`,
+        ),
       };
     default:
       return {
-        stage: {
-          stage: 'request',
-          ok: true,
-          detail: `${head} ${label} ${day(request.updatedAt)}${mediaLabel}`,
-        },
+        stage: stage(true, `${head} ${label} ${day(request.updatedAt)}${mediaLabel}`),
         stop: false,
         status: request.status,
       };
@@ -288,8 +333,12 @@ async function traceRequest(target: Target, clients: TraceClients): Promise<Requ
     return { stage: { stage: 'request', ok: null, detail: 'not configured' }, stop: false };
   if (target.request) {
     if (target.mediaType === 'tv' && target.tvdbId === undefined && target.tmdbId !== undefined) {
-      const tv = await overseerr.getTv(target.tmdbId);
-      target.tvdbId = tv.mediaInfo?.tvdbId ?? tv.externalIds?.tvdbId ?? undefined;
+      try {
+        const tv = await overseerr.getTv(target.tmdbId);
+        target.tvdbId = tv.mediaInfo?.tvdbId ?? tv.externalIds?.tvdbId ?? undefined;
+      } catch {
+        // The request itself is in hand; without the TVDB id the record stage says so.
+      }
     }
     return judgeRequest(target.request);
   }
@@ -307,20 +356,23 @@ async function traceRequest(target: Target, clients: TraceClients): Promise<Requ
       const movie = await overseerr.getMovie(target.tmdbId);
       const year = yearOf(movie.releaseDate);
       target.title ??= year ? `${movie.title} (${year})` : movie.title;
-      return judgeRequest(latestRequest(movie.mediaInfo?.requests), movie.mediaInfo);
+      const { latest, others } = splitRequests(movie.mediaInfo?.requests);
+      return judgeRequest(latest, movie.mediaInfo, others);
     }
     const tv = await overseerr.getTv(target.tmdbId);
     const year = yearOf(tv.firstAirDate);
     target.title ??= year ? `${tv.name} (${year})` : tv.name;
     target.tvdbId ??= tv.mediaInfo?.tvdbId ?? tv.externalIds?.tvdbId ?? undefined;
-    return judgeRequest(latestRequest(tv.mediaInfo?.requests), tv.mediaInfo);
+    const { latest, others } = splitRequests(tv.mediaInfo?.requests);
+    return judgeRequest(latest, tv.mediaInfo, others);
   } catch (error) {
-    if (!isNotFound(error)) throw error;
     return {
       stage: {
         stage: 'request',
         ok: null,
-        detail: `Overseerr has no ${target.mediaType} with TMDB id ${target.tmdbId}`,
+        detail: isNotFound(error)
+          ? `Overseerr has no ${target.mediaType} with TMDB id ${target.tmdbId}`
+          : unreachable('Overseerr', error),
       },
       stop: false,
     };
@@ -334,7 +386,20 @@ interface ArrRecord {
   title: string;
   monitored: boolean;
   complete: boolean;
+  /** Set when there is nothing to grab yet: why, for the history stage. */
+  unreleased?: string;
   detail: string;
+}
+
+/** Radarr statuses before any release. inCinemas counts only until Radarr calls it available. */
+const PRE_RELEASE_STATUSES = new Set(['tba', 'announced']);
+
+function movieUnreleased(movie: { status: string; isAvailable?: boolean }): string | undefined {
+  const status = movie.status.toLowerCase();
+  if (PRE_RELEASE_STATUSES.has(status)) return `Radarr status ${movie.status}`;
+  if (status === 'incinemas' && movie.isAvailable !== true)
+    return 'in cinemas, below its minimum availability';
+  return undefined;
 }
 
 async function findRecord(
@@ -351,6 +416,7 @@ async function findRecord(
       title: `${movie.title} (${movie.year})`,
       monitored: movie.monitored,
       complete: movie.hasFile,
+      unreleased: movie.hasFile ? undefined : movieUnreleased(movie),
       detail:
         `Radarr id ${movie.id}, ${movie.monitored ? 'monitored' : 'unmonitored'}, ` +
         `${movie.hasFile ? 'file on disk' : 'no file'}, quality profile ${movie.qualityProfileId}` +
@@ -370,6 +436,7 @@ async function findRecord(
     title: `${series.title} (${series.year})`,
     monitored: series.monitored,
     complete,
+    unreleased: series.statistics && episodes === 0 ? 'no episode has aired' : undefined,
     detail:
       `Sonarr id ${series.id}, ${series.monitored ? 'monitored' : 'unmonitored'}, ` +
       `${files}/${episodes} episode files, quality profile ${series.qualityProfileId}` +
@@ -386,8 +453,15 @@ async function fetchHistory(record: ArrRecord, clients: TraceClients) {
   return raw.sort((a, b) => b.date.localeCompare(a.date));
 }
 
-async function fetchQueue(record: ArrRecord, clients: TraceClients): Promise<QueueItem[]> {
+interface QueueScan {
+  items: QueueItem[];
+  /** Rows read; set only when the scan stopped at its page limit with more rows left. */
+  truncatedAt?: number;
+}
+
+async function fetchQueue(record: ArrRecord, clients: TraceClients): Promise<QueueScan> {
   const items: QueueItem[] = [];
+  let rows = 0;
   for (let page = 1; page <= MAX_QUEUE_PAGES; page++) {
     const params = { page, pageSize: QUEUE_PAGE_SIZE };
     const response =
@@ -400,14 +474,75 @@ async function fetchQueue(record: ArrRecord, clients: TraceClients): Promise<Que
       if (record.arr === 'sonarr' && 'seriesId' in row && row.seriesId === record.id)
         items.push(summarizeSeriesQueue(row));
     }
-    if (response.records.length === 0 || page * QUEUE_PAGE_SIZE >= response.totalRecords) break;
+    rows += response.records.length;
+    if (response.records.length === 0 || page * QUEUE_PAGE_SIZE >= response.totalRecords)
+      return { items };
   }
-  return items;
+  return { items, truncatedAt: rows };
+}
+
+/** Runs one stage's read; a failure becomes an `ok: null` stage instead of failing the trace. */
+async function attempt<T>(
+  product: string,
+  read: () => Promise<T>,
+): Promise<{ value: T } | { error: string }> {
+  try {
+    return { value: await read() };
+  } catch (error) {
+    return { error: unreachable(product, error) };
+  }
 }
 
 const isStuck = (item: QueueItem) =>
   STUCK_STATES.has(item.trackedDownloadState?.toLowerCase() ?? '') ||
   (item.statusMessages?.length ?? 0) > 0;
+
+/** The queue stage: stuck items first, at most MAX_QUEUE_ITEMS of them carried. */
+function describeQueue(scan: QueueScan, arr: ArrRecord['arr']): TraceStage {
+  const stuck = scan.items.filter(isStuck);
+  const shown = [...stuck, ...scan.items.filter((item) => !isStuck(item))].slice(
+    0,
+    MAX_QUEUE_ITEMS,
+  );
+  const notes: string[] = [];
+  const extra = scan.items.length - shown.length;
+  if (extra > 0) notes.push(`+${extra} more`);
+  if (scan.truncatedAt !== undefined) notes.push(`queue truncated at ${scan.truncatedAt} rows`);
+  const tail = notes.map((note) => `; ${note}`).join('');
+  if (stuck.length > 0)
+    return {
+      stage: 'queue',
+      ok: false,
+      detail:
+        shown
+          .filter(isStuck)
+          .map(
+            (item) =>
+              `${item.trackedDownloadState ?? item.status}` +
+              (item.statusMessages?.length ? `: ${item.statusMessages.join('; ')}` : '') +
+              (item.downloadId
+                ? ` (inspect with ${arr}_manual_import downloadId ${item.downloadId})`
+                : ''),
+          )
+          .join(' | ') + tail,
+      items: shown,
+    };
+  return {
+    stage: 'queue',
+    ok: true,
+    detail:
+      (shown.length === 0
+        ? 'nothing queued'
+        : shown
+            .map(
+              (item) =>
+                `${item.status} ${item.percentComplete}%` +
+                (item.timeleft ? `, ${item.timeleft} left` : ''),
+            )
+            .join(' | ')) + tail,
+    items: shown,
+  };
+}
 
 function describeEvent(event: HistoryEvent): string {
   const indexer = event.data?.indexer ? ` from ${event.data.indexer}` : '';
@@ -416,8 +551,11 @@ function describeEvent(event: HistoryEvent): string {
 }
 
 async function traceIndexers(clients: TraceClients, now: Date): Promise<TraceStage> {
-  if (!clients.prowlarr) return { stage: 'indexers', ok: null, detail: 'not configured' };
-  const statuses = await clients.prowlarr.getIndexerStatus();
+  const prowlarr = clients.prowlarr;
+  if (!prowlarr) return { stage: 'indexers', ok: null, detail: 'not configured' };
+  const read = await attempt('Prowlarr', () => prowlarr.getIndexerStatus());
+  if ('error' in read) return { stage: 'indexers', ok: null, detail: read.error };
+  const statuses = read.value;
   const disabled = statuses.filter(
     (s) => s.disabledTill !== undefined && new Date(s.disabledTill).getTime() > now.getTime(),
   );
@@ -517,66 +655,61 @@ export async function traceTitle(
     ok: record.monitored,
     detail: record.monitored ? record.detail : `unmonitored: ${record.detail}`,
   });
+  if (request.staleFailure && record.complete)
+    stages[stages.indexOf(request.stage)] = request.staleFailure;
 
-  const [events, items] = await Promise.all([
-    fetchHistory(record, clients),
-    fetchQueue(record, clients),
+  const [historyRead, queueRead] = await Promise.all([
+    attempt(arrLabel, () => fetchHistory(record, clients)),
+    attempt(arrLabel, () => fetchQueue(record, clients)),
   ]);
-  const latest = events[0];
-  const lastGrab = events.find((e) => e.eventType === 'grabbed');
-  const lastImport = events.find((e) => /imported$/i.test(e.eventType));
-  const shown = events.slice(0, MAX_EVENTS);
+  const events = 'value' in historyRead ? historyRead.value : undefined;
+  const scan = 'value' in queueRead ? queueRead.value : undefined;
+  const items = scan?.items ?? [];
+  const latest = events?.[0];
+  const lastGrab = events?.find((e) => e.eventType === 'grabbed');
+  const lastImport = events?.find((e) => /imported$/i.test(e.eventType));
 
-  const stuck = items.filter(isStuck);
   const queueStage: TraceStage =
-    stuck.length > 0
-      ? {
-          stage: 'queue',
-          ok: false,
-          detail: stuck
-            .map(
-              (item) =>
-                `${item.trackedDownloadState ?? item.status}` +
-                (item.statusMessages?.length ? `: ${item.statusMessages.join('; ')}` : '') +
-                (item.downloadId
-                  ? ` (inspect with ${record.arr}_manual_import downloadId ${item.downloadId})`
-                  : ''),
-            )
-            .join(' | '),
-          items,
-        }
+    'error' in queueRead
+      ? { stage: 'queue', ok: null, detail: queueRead.error }
+      : describeQueue(queueRead.value, record.arr);
+
+  // Only when both reads came back can the trace say nothing was grabbed.
+  const nothingGrabbed =
+    !record.complete &&
+    events !== undefined &&
+    scan !== undefined &&
+    !lastGrab &&
+    items.length === 0;
+  const notReleased = nothingGrabbed && record.unreleased !== undefined;
+  const indexerStage: TraceStage =
+    nothingGrabbed && !notReleased
+      ? await traceIndexers(clients, now)
       : {
-          stage: 'queue',
-          ok: true,
-          detail:
-            items.length === 0
-              ? 'nothing queued'
-              : items
-                  .map(
-                    (item) =>
-                      `${item.status} ${item.percentComplete}%` +
-                      (item.timeleft ? `, ${item.timeleft} left` : ''),
-                  )
-                  .join(' | '),
-          items,
+          stage: 'indexers',
+          ok: null,
+          detail: record.complete
+            ? 'skipped: available'
+            : events === undefined || scan === undefined
+              ? 'skipped: history or queue unreadable'
+              : items.length > 0
+                ? `skipped: queued (${queueStage.detail})`
+                : notReleased
+                  ? 'skipped: not released yet'
+                  : 'skipped: a grab exists',
         };
 
-  const nothingGrabbed = !record.complete && !lastGrab && items.length === 0;
-  const indexerStage: TraceStage = nothingGrabbed
-    ? await traceIndexers(clients, now)
-    : {
-        stage: 'indexers',
-        ok: null,
-        detail: record.complete
-          ? 'skipped: available'
-          : items.length > 0
-            ? `skipped: queued (${queueStage.detail})`
-            : 'skipped: a grab exists',
-      };
-
   let historyStage: TraceStage;
-  if (latest && FAILURE_EVENTS.has(latest.eventType.toLowerCase())) {
+  if ('error' in historyRead) {
+    historyStage = { stage: 'history', ok: null, detail: historyRead.error };
+  } else if (latest && FAILURE_EVENTS.has(latest.eventType.toLowerCase())) {
     historyStage = { stage: 'history', ok: false, detail: `latest event ${describeEvent(latest)}` };
+  } else if (notReleased && record.monitored) {
+    historyStage = {
+      stage: 'history',
+      ok: true,
+      detail: `not released yet (${record.unreleased}); nothing to grab until it is`,
+    };
   } else if (nothingGrabbed && record.monitored && indexerStage.ok !== false) {
     historyStage = {
       stage: 'history',
@@ -591,7 +724,7 @@ export async function traceTitle(
     if (nothingGrabbed && indexerStage.ok === false) parts.push('see indexers');
     historyStage = { stage: 'history', ok: true, detail: parts.join(', ') };
   }
-  historyStage.events = shown;
+  if (events) historyStage.events = events.slice(0, MAX_EVENTS);
 
   stages.push(historyStage, queueStage, indexerStage);
   return result(input, target.mediaType, target.title ?? record.title, stages);
@@ -600,13 +733,15 @@ export async function traceTitle(
 const RULES =
   'firstBrokenLink is the first stage with ok: false; rules in order: ' +
   'input (title matched nothing, or request id not found); ' +
-  'request (Overseerr request pending, declined or failed; declined stops the trace); ' +
+  'request (newest Overseerr request pending, declined, or failed with nothing on disk; ' +
+  'declined stops the trace); ' +
   'record (no Radarr/Sonarr record for the id; stops the trace); ' +
   'record (unmonitored); ' +
   'history (latest event downloadFailed/importFailed); ' +
   'queue (an item importPending, importBlocked, failedPending, or with statusMessages); ' +
   'indexers (no file, no grab, nothing queued, and a Prowlarr indexer disabled); ' +
-  'history (no file, no grab, nothing queued, indexers fine or Prowlarr not configured). ' +
+  'history (no file, no grab, nothing queued, indexers fine or Prowlarr not configured; ' +
+  'a movie or series not released yet passes). ' +
   'null means nothing failed: the last stage says what is next (available, or downloading).';
 
 export function createTraceTool(clients: TraceClients): ToolDefinition {
@@ -617,8 +752,9 @@ export function createTraceTool(clients: TraceClients): ToolDefinition {
       'Answer "where is X and what is stuck?" for one movie or series in one call: walks the ' +
       'Overseerr request, the Radarr/Sonarr record, its history (latest 10 events, redacted) ' +
       'and queue items, and Prowlarr indexer status (only when nothing was grabbed). Each ' +
-      'stage is { stage, ok, detail }; ok is null when its product is not configured or the ' +
-      'stage was not needed. TV is traced at series level. Give exactly one of title, tmdbId, ' +
+      'stage is { stage, ok, detail }; ok is null when its product is not configured, did not ' +
+      'answer ("<Product> unreachable: <status>"), or the stage was not needed. The queue ' +
+      'stage carries at most 20 items, stuck ones first. TV is traced at series level. Give exactly one of title, tmdbId, ' +
       'tvdbId or overseerrRequestId. A title only looks up an id: when it matches more than ' +
       'one item the result lists candidates and stops. ' +
       RULES +

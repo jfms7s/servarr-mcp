@@ -12,6 +12,8 @@ const movie = (overrides: Record<string, unknown> = {}) => ({
   title: 'Dune',
   year: 2021,
   tmdbId: DUNE,
+  status: 'released',
+  isAvailable: true,
   monitored: true,
   hasFile: false,
   qualityProfileId: 4,
@@ -469,6 +471,248 @@ describe('servarr_trace_title queue stage', () => {
     const result = await trace(clients, { tmdbId: DUNE });
     expect(clients.radarr.getQueue).toHaveBeenCalledTimes(2);
     expect(stage(result, 'queue')?.items?.map((i) => i.id)).toEqual([500]);
+  });
+});
+
+const apiError = (product: string, status?: number, detail = 'boom') =>
+  new ArrApiError({
+    product,
+    method: 'GET',
+    path: '/api/v3/x?apikey=SECRET',
+    status,
+    detail,
+    baseUrl: `http://${product.toLowerCase()}.test`,
+  });
+
+describe('servarr_trace_title when a product call fails', () => {
+  const expectNoLeak = (result: unknown) => {
+    const text = JSON.stringify(result);
+    expect(text).not.toContain('SECRET');
+    expect(text).not.toContain('.test');
+    expect(text).not.toContain('/api/v3');
+  };
+
+  it('Prowlarr 401: the indexer stage is not checked, the rest still comes back', async () => {
+    const clients = clientsFor();
+    clients.prowlarr.getIndexerStatus.mockRejectedValue(apiError('Prowlarr', 401));
+    const result = await trace(clients, { tmdbId: DUNE });
+    expect(stage(result, 'indexers')).toEqual({
+      stage: 'indexers',
+      ok: null,
+      detail: 'Prowlarr unreachable: HTTP 401',
+    });
+    expect(result.stages.map((s) => [s.stage, s.ok])).toEqual([
+      ['request', true],
+      ['record', true],
+      ['history', false],
+      ['queue', true],
+      ['indexers', null],
+    ]);
+    expect(result.firstBrokenLink).toBe('history');
+    expectNoLeak(result);
+  });
+
+  it('Overseerr 5xx: the request stage is not checked, the arr stages still run', async () => {
+    const clients = clientsFor({
+      movies: [movie({ hasFile: true })],
+      history: [event('downloadFolderImported', '2026-10-30T12:00:00Z')],
+    });
+    clients.overseerr.getMovie.mockRejectedValue(apiError('Overseerr', 503));
+    const result = await trace(clients, { tmdbId: DUNE });
+    expect(stage(result, 'request')).toEqual({
+      stage: 'request',
+      ok: null,
+      detail: 'Overseerr unreachable: HTTP 503',
+    });
+    expect(stage(result, 'record')).toMatchObject({ ok: true });
+    expect(stage(result, 'history')).toMatchObject({ ok: true });
+    expect(result.firstBrokenLink).toBeNull();
+    expectNoLeak(result);
+  });
+
+  it('arr history timeout: the history stage is not checked, the queue still comes back', async () => {
+    const clients = clientsFor({ queue: [queueRow()] });
+    clients.radarr.getMovieHistory.mockRejectedValue(
+      apiError('Radarr', undefined, 'no response within 30 s'),
+    );
+    const result = await trace(clients, { tmdbId: DUNE });
+    expect(stage(result, 'history')).toEqual({
+      stage: 'history',
+      ok: null,
+      detail: 'Radarr unreachable: timeout',
+    });
+    expect(stage(result, 'queue')).toMatchObject({
+      ok: true,
+      detail: 'downloading 45%, 00:10:00 left',
+    });
+    expect(stage(result, 'indexers')?.detail).toBe('skipped: history or queue unreadable');
+    expect(result.firstBrokenLink).toBeNull();
+    expect(clients.prowlarr.getIndexerStatus).not.toHaveBeenCalled();
+    expectNoLeak(result);
+  });
+
+  it('arr queue unreachable: the queue stage is not checked, history still judged', async () => {
+    const clients = clientsFor({
+      history: [event('downloadFailed', '2026-10-31T10:00:00Z', { message: 'stalled' })],
+    });
+    clients.radarr.getQueue.mockRejectedValue(apiError('Radarr', undefined, 'ECONNREFUSED'));
+    const result = await trace(clients, { tmdbId: DUNE });
+    expect(stage(result, 'queue')).toEqual({
+      stage: 'queue',
+      ok: null,
+      detail: 'Radarr unreachable: connection failed',
+    });
+    expect(result.firstBrokenLink).toBe('history');
+    expectNoLeak(result);
+  });
+
+  it('the primary arr lookup failing still fails the call', async () => {
+    const clients = clientsFor();
+    clients.radarr.listMovies.mockRejectedValue(apiError('Radarr', 500));
+    await expect(trace(clients, { tmdbId: DUNE })).rejects.toThrow(/Radarr returned 500/);
+  });
+});
+
+describe('servarr_trace_title not released yet', () => {
+  it('a series with no aired episode is not flagged as nothing grabbed', async () => {
+    const clients = clientsFor();
+    clients.sonarr.listSeries.mockResolvedValue([
+      series({ statistics: { episodeFileCount: 0, episodeCount: 0, sizeOnDisk: 0 } }),
+    ]);
+    const result = await trace(clients, { tvdbId: ANDOR_TVDB });
+    expect(stage(result, 'history')).toMatchObject({
+      ok: true,
+      detail: 'not released yet (no episode has aired); nothing to grab until it is',
+    });
+    expect(stage(result, 'indexers')).toEqual({
+      stage: 'indexers',
+      ok: null,
+      detail: 'skipped: not released yet',
+    });
+    expect(result.firstBrokenLink).toBeNull();
+    expect(clients.prowlarr.getIndexerStatus).not.toHaveBeenCalled();
+  });
+
+  it('an announced movie is not flagged as nothing grabbed', async () => {
+    const clients = clientsFor({ movies: [movie({ status: 'announced', isAvailable: false })] });
+    const result = await trace(clients, { tmdbId: DUNE });
+    expect(stage(result, 'history')?.detail).toBe(
+      'not released yet (Radarr status announced); nothing to grab until it is',
+    );
+    expect(result.firstBrokenLink).toBeNull();
+  });
+
+  it('a movie in cinemas below its minimum availability is not released yet', async () => {
+    const clients = clientsFor({ movies: [movie({ status: 'inCinemas', isAvailable: false })] });
+    const result = await trace(clients, { tmdbId: DUNE });
+    expect(stage(result, 'history')).toMatchObject({
+      ok: true,
+      detail:
+        'not released yet (in cinemas, below its minimum availability); nothing to grab until it is',
+    });
+    expect(result.firstBrokenLink).toBeNull();
+  });
+
+  it('a movie in cinemas that Radarr counts as available is still flagged', async () => {
+    const clients = clientsFor({ movies: [movie({ status: 'inCinemas', isAvailable: true })] });
+    const result = await trace(clients, { tmdbId: DUNE });
+    expect(result.firstBrokenLink).toBe('history');
+  });
+});
+
+describe('servarr_trace_title request stage', () => {
+  it('a failed request whose title is on disk is not flagged', async () => {
+    const clients = clientsFor({ movies: [movie({ hasFile: true })], requests: [request(4)] });
+    const result = await trace(clients, { tmdbId: DUNE });
+    expect(stage(result, 'request')).toEqual({
+      stage: 'request',
+      ok: true,
+      detail:
+        'request 5 by Ana marked failed 2026-10-31 in Overseerr, media processing, ' +
+        'but the title is on disk; nothing to retry',
+    });
+    expect(result.firstBrokenLink).toBeNull();
+  });
+
+  it('a failed request with nothing on disk is flagged', async () => {
+    const clients = clientsFor({ requests: [request(4)] });
+    const result = await trace(clients, { tmdbId: DUNE });
+    expect(result.firstBrokenLink).toBe('request');
+    expect(stage(result, 'request')?.detail).toContain('overseerr_retry_request retries it');
+  });
+
+  it('names the other pending, declined or failed requests next to the newest', async () => {
+    const clients = clientsFor({
+      requests: [
+        request(1, { id: 3, createdAt: '2026-09-01T10:00:00Z' }),
+        request(2, { id: 6, createdAt: '2026-11-01T10:00:00Z' }),
+        request(3, { id: 4, createdAt: '2026-09-02T10:00:00Z' }),
+        request(5, { id: 2, createdAt: '2026-08-01T10:00:00Z' }),
+        request(2, { id: 1, createdAt: '2026-07-01T10:00:00Z' }),
+      ],
+    });
+    const result = await trace(clients, { tmdbId: DUNE });
+    expect(stage(result, 'request')?.detail).toBe(
+      'request 6 by Ana approved 2026-10-31, media processing; ' +
+        'also 2 other requests: request 3 pending approval, request 4 declined',
+    );
+  });
+
+  it('rejects a mediaType that contradicts the Overseerr request', async () => {
+    const clients = clientsFor();
+    await expect(trace(clients, { overseerrRequestId: 5, mediaType: 'tv' })).rejects.toThrow(
+      'mediaType tv does not match Overseerr request 5, which is a movie request',
+    );
+    expect(clients.radarr.listMovies).not.toHaveBeenCalled();
+  });
+
+  it('accepts a mediaType that agrees with the Overseerr request', async () => {
+    const clients = clientsFor({ movies: [movie({ hasFile: true })] });
+    const result = await trace(clients, { overseerrRequestId: 5, mediaType: 'movie' });
+    expect(result.mediaType).toBe('movie');
+  });
+});
+
+describe('servarr_trace_title queue limits', () => {
+  it('carries at most 20 queue items and counts the rest', async () => {
+    const clients = clientsFor({
+      history: [event('grabbed', '2026-10-30T10:00:00Z')],
+      queue: Array.from({ length: 25 }, (_, i) => queueRow({ id: i, timeleft: undefined })),
+    });
+    const result = await trace(clients, { tmdbId: DUNE });
+    const queue = stage(result, 'queue');
+    expect(queue?.items).toHaveLength(20);
+    expect(queue?.detail).toMatch(/; \+5 more$/);
+  });
+
+  it('puts stuck items first when capping', async () => {
+    const clients = clientsFor({
+      history: [event('grabbed', '2026-10-30T10:00:00Z')],
+      queue: [
+        ...Array.from({ length: 22 }, (_, i) => queueRow({ id: i })),
+        queueRow({ id: 99, trackedDownloadState: 'importBlocked', downloadId: 'HASH9' }),
+      ],
+    });
+    const result = await trace(clients, { tmdbId: DUNE });
+    const queue = stage(result, 'queue');
+    expect(queue?.items?.[0]?.id).toBe(99);
+    expect(queue?.detail).toBe(
+      'importBlocked (inspect with radarr_manual_import downloadId HASH9); +3 more',
+    );
+  });
+
+  it('says when the queue scan stopped at its page limit', async () => {
+    const clients = clientsFor({ history: [event('grabbed', '2026-10-30T10:00:00Z')] });
+    const full = Array.from({ length: 200 }, (_, i) => queueRow({ id: i, movieId: 1000 + i }));
+    clients.radarr.getQueue.mockResolvedValue({
+      page: 1,
+      pageSize: 200,
+      totalRecords: 5000,
+      records: full,
+    });
+    const result = await trace(clients, { tmdbId: DUNE });
+    expect(clients.radarr.getQueue).toHaveBeenCalledTimes(10);
+    expect(stage(result, 'queue')?.detail).toBe('nothing queued; queue truncated at 2000 rows');
   });
 });
 
