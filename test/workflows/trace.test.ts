@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ArrApiError } from '../../src/http/errors.js';
+import { ArrApiError, CANCELLED_DETAIL, timeoutDetail } from '../../src/http/errors.js';
 import { createTraceTool, traceTitle, type TraceClients } from '../../src/workflows/trace.js';
 
 const NOW = new Date('2026-12-06T12:00:00Z');
@@ -571,13 +571,75 @@ describe('servarr_trace_title when a product call fails', () => {
     clients.radarr.listMovies.mockRejectedValue(apiError('Radarr', 500));
     await expect(trace(clients, { tmdbId: DUNE })).rejects.toThrow(/Radarr returned 500/);
   });
+
+  it('a bug in a stage read is thrown, not reported as unreachable', async () => {
+    const clients = clientsFor();
+    clients.radarr.getMovieHistory.mockRejectedValue(new TypeError('x is not a function'));
+    await expect(trace(clients, { tmdbId: DUNE })).rejects.toThrow(TypeError);
+  });
+
+  it('a malformed history row is thrown, not reported as unreachable', async () => {
+    const clients = clientsFor({ history: [null] });
+    await expect(trace(clients, { tmdbId: DUNE })).rejects.toThrow(TypeError);
+  });
+
+  it('a bug in the Overseerr read is thrown, not reported as unreachable', async () => {
+    const clients = clientsFor();
+    clients.overseerr.getMovie.mockRejectedValue(new TypeError('boom'));
+    await expect(trace(clients, { tmdbId: DUNE })).rejects.toThrow(TypeError);
+  });
+
+  it('a bug in the Prowlarr read is thrown, not reported as unreachable', async () => {
+    const clients = clientsFor();
+    clients.prowlarr.getIndexerStatus.mockRejectedValue(new TypeError('boom'));
+    await expect(trace(clients, { tmdbId: DUNE })).rejects.toThrow(TypeError);
+  });
+
+  it('client cancellation stops the trace instead of reading as unreachable', async () => {
+    const clients = clientsFor();
+    clients.radarr.getMovieHistory.mockRejectedValue(
+      apiError('Radarr', undefined, CANCELLED_DETAIL),
+    );
+    await expect(trace(clients, { tmdbId: DUNE })).rejects.toThrow(CANCELLED_DETAIL);
+    expect(clients.prowlarr.getIndexerStatus).not.toHaveBeenCalled();
+  });
+
+  it('client cancellation of the Overseerr read stops the trace', async () => {
+    const clients = clientsFor();
+    clients.overseerr.getMovie.mockRejectedValue(
+      apiError('Overseerr', undefined, CANCELLED_DETAIL),
+    );
+    await expect(trace(clients, { tmdbId: DUNE })).rejects.toThrow(CANCELLED_DETAIL);
+    expect(clients.radarr.listMovies).not.toHaveBeenCalled();
+  });
+
+  it('client cancellation of the TVDB mapping for a TV request stops the trace', async () => {
+    const clients = clientsFor();
+    clients.overseerr.getRequest.mockResolvedValue(
+      request(2, { type: 'tv', media: { id: 1, tmdbId: ANDOR_TMDB, status: 3 } }),
+    );
+    clients.overseerr.getTv.mockRejectedValue(apiError('Overseerr', undefined, CANCELLED_DETAIL));
+    await expect(trace(clients, { overseerrRequestId: 5 })).rejects.toThrow(CANCELLED_DETAIL);
+    expect(clients.sonarr.listSeries).not.toHaveBeenCalled();
+  });
+
+  it('a timeout is classified by the shared timeout detail', async () => {
+    const clients = clientsFor();
+    clients.prowlarr.getIndexerStatus.mockRejectedValue(
+      apiError('Prowlarr', undefined, timeoutDetail(30_000)),
+    );
+    const result = await trace(clients, { tmdbId: DUNE });
+    expect(stage(result, 'indexers')?.detail).toBe('Prowlarr unreachable: timeout');
+  });
 });
 
 describe('servarr_trace_title not released yet', () => {
   it('a series with no aired episode is not flagged as nothing grabbed', async () => {
     const clients = clientsFor();
     clients.sonarr.listSeries.mockResolvedValue([
-      series({ statistics: { episodeFileCount: 0, episodeCount: 0, sizeOnDisk: 0 } }),
+      series({
+        statistics: { episodeFileCount: 0, episodeCount: 0, totalEpisodeCount: 0, sizeOnDisk: 0 },
+      }),
     ]);
     const result = await trace(clients, { tvdbId: ANDOR_TVDB });
     expect(stage(result, 'history')).toMatchObject({
@@ -611,6 +673,56 @@ describe('servarr_trace_title not released yet', () => {
         'not released yet (in cinemas, below its minimum availability); nothing to grab until it is',
     });
     expect(result.firstBrokenLink).toBeNull();
+  });
+
+  it.each(['tba', 'announced'])(
+    'a %s movie that Radarr counts as available is still flagged',
+    async (status) => {
+      const clients = clientsFor({ movies: [movie({ status, isAvailable: true })] });
+      const result = await trace(clients, { tmdbId: DUNE });
+      expect(result.firstBrokenLink).toBe('history');
+      expect(stage(result, 'history')?.detail).toBe(
+        'monitored but nothing grabbed yet; run radarr_search_releases',
+      );
+    },
+  );
+
+  it('a movie without isAvailable is not taken as unreleased', async () => {
+    const clients = clientsFor({ movies: [movie({ status: 'tba', isAvailable: undefined })] });
+    const result = await trace(clients, { tmdbId: DUNE });
+    expect(result.firstBrokenLink).toBe('history');
+  });
+
+  it('a series whose episodes are all unmonitored is not read as unaired', async () => {
+    const clients = clientsFor();
+    clients.sonarr.listSeries.mockResolvedValue([
+      series({
+        statistics: { episodeFileCount: 0, episodeCount: 0, totalEpisodeCount: 10, sizeOnDisk: 0 },
+      }),
+    ]);
+    const result = await trace(clients, { tvdbId: ANDOR_TVDB });
+    expect(stage(result, 'history')?.detail).toBe(
+      'monitored but nothing grabbed yet; run sonarr_search_releases',
+    );
+    expect(result.firstBrokenLink).toBe('history');
+  });
+
+  it('a series with files on disk is not read as unaired', async () => {
+    const clients = clientsFor();
+    clients.sonarr.listSeries.mockResolvedValue([
+      series({
+        statistics: { episodeFileCount: 2, episodeCount: 0, totalEpisodeCount: 0, sizeOnDisk: 9 },
+      }),
+    ]);
+    const result = await trace(clients, { tvdbId: ANDOR_TVDB });
+    expect(stage(result, 'history')?.detail).not.toContain('not released yet');
+  });
+
+  it('a series without statistics is not read as unaired', async () => {
+    const clients = clientsFor();
+    clients.sonarr.listSeries.mockResolvedValue([series({ statistics: undefined })]);
+    const result = await trace(clients, { tvdbId: ANDOR_TVDB });
+    expect(stage(result, 'history')?.detail).not.toContain('not released yet');
   });
 
   it('a movie in cinemas that Radarr counts as available is still flagged', async () => {
@@ -712,7 +824,76 @@ describe('servarr_trace_title queue limits', () => {
     });
     const result = await trace(clients, { tmdbId: DUNE });
     expect(clients.radarr.getQueue).toHaveBeenCalledTimes(10);
-    expect(stage(result, 'queue')?.detail).toBe('nothing queued; queue truncated at 2000 rows');
+    expect(stage(result, 'queue')).toMatchObject({
+      ok: null,
+      detail: 'not checked: queue truncated at 2000 rows, none of them for this record',
+    });
+  });
+
+  it('carries exactly 20 queue items without a count of the rest', async () => {
+    const clients = clientsFor({
+      history: [event('grabbed', '2026-10-30T10:00:00Z')],
+      queue: Array.from({ length: 20 }, (_, i) => queueRow({ id: i, timeleft: undefined })),
+    });
+    const result = await trace(clients, { tmdbId: DUNE });
+    const queue = stage(result, 'queue');
+    expect(queue?.items).toHaveLength(20);
+    expect(queue?.detail).not.toContain('more');
+  });
+
+  it('counts the one item past 20', async () => {
+    const clients = clientsFor({
+      history: [event('grabbed', '2026-10-30T10:00:00Z')],
+      queue: Array.from({ length: 21 }, (_, i) => queueRow({ id: i, timeleft: undefined })),
+    });
+    const result = await trace(clients, { tmdbId: DUNE });
+    const queue = stage(result, 'queue');
+    expect(queue?.items).toHaveLength(20);
+    expect(queue?.detail).toMatch(/; \+1 more$/);
+  });
+
+  it('a truncated scan with no row for this record leaves the queue unchecked', async () => {
+    const clients = clientsFor();
+    const full = Array.from({ length: 200 }, (_, i) => queueRow({ id: i, movieId: 1000 + i }));
+    clients.radarr.getQueue.mockResolvedValue({
+      page: 1,
+      pageSize: 200,
+      totalRecords: 5000,
+      records: full,
+    });
+    const result = await trace(clients, { tmdbId: DUNE });
+    expect(stage(result, 'queue')).toEqual({
+      stage: 'queue',
+      ok: null,
+      detail: 'not checked: queue truncated at 2000 rows, none of them for this record',
+    });
+    // No grab in history, but the queue was not read in full: nothing is concluded.
+    expect(stage(result, 'history')?.detail).toBe('no grab, no import yet');
+    expect(stage(result, 'history')?.ok).toBe(true);
+    expect(stage(result, 'indexers')).toEqual({
+      stage: 'indexers',
+      ok: null,
+      detail: 'skipped: queue truncated',
+    });
+    expect(clients.prowlarr.getIndexerStatus).not.toHaveBeenCalled();
+    expect(result.firstBrokenLink).toBeNull();
+  });
+
+  it('a truncated scan that found this record still reports its items', async () => {
+    const clients = clientsFor({ history: [event('grabbed', '2026-10-30T10:00:00Z')] });
+    const full = [
+      queueRow({ id: 1 }),
+      ...Array.from({ length: 199 }, (_, i) => queueRow({ id: 10 + i, movieId: 1000 + i })),
+    ];
+    clients.radarr.getQueue.mockResolvedValue({
+      page: 1,
+      pageSize: 200,
+      totalRecords: 5000,
+      records: full,
+    });
+    const result = await trace(clients, { tmdbId: DUNE });
+    expect(stage(result, 'queue')?.ok).toBe(true);
+    expect(stage(result, 'queue')?.detail).toMatch(/; queue truncated at 2000 rows$/);
   });
 });
 

@@ -36,7 +36,14 @@ export interface Series {
   tags: number[];
   seasons: Season[];
   seasonFolder?: boolean;
-  statistics?: { episodeFileCount: number; episodeCount: number; sizeOnDisk: number };
+  statistics?: {
+    episodeFileCount: number;
+    /** Monitored episodes that have aired, plus any with a file. */
+    episodeCount: number;
+    /** Every episode Sonarr knows of, monitored or not, aired or not. */
+    totalEpisodeCount?: number;
+    sizeOnDisk: number;
+  };
   added?: string;
   ended?: boolean;
   genres?: string[];

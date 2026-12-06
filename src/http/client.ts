@@ -1,5 +1,5 @@
 import { currentRequestSignal } from './cancellation.js';
-import { ArrApiError, hasUserinfo } from './errors.js';
+import { ArrApiError, CANCELLED_DETAIL, hasUserinfo, timeoutDetail } from './errors.js';
 
 export type QueryValue = string | number | boolean | undefined | null | Array<string | number>;
 export type QueryParams = Record<string, QueryValue>;
@@ -125,7 +125,7 @@ export function createArrClient(options: ArrClientOptions): ArrHttpClient {
         baseUrl,
         method,
         path: apiPath,
-        detail: `no response within ${timeoutMs / 1000} s`,
+        detail: timeoutDetail(timeoutMs),
       });
     const wasCancelled = () => cancelled?.aborted === true && !timeout.aborted;
     const cancelledError = () =>
@@ -134,7 +134,7 @@ export function createArrClient(options: ArrClientOptions): ArrHttpClient {
         baseUrl,
         method,
         path: apiPath,
-        detail: 'request cancelled by the client',
+        detail: CANCELLED_DETAIL,
       });
 
     // Servarr-style auth; see the note on createArrClient before adding a product that differs.
