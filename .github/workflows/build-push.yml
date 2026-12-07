@@ -1,15 +1,22 @@
 name: Build and push image
 
-# `test` runs on every push and pull request; images are built only from main and v* tags.
+# `test` runs on pull requests, pushes to main and v* tags, and manual runs; images are built
+# only from main and v* tags. A branch push without a pull request runs nothing.
 on:
   push:
-    branches: ["**"]
+    branches: [main]
     tags: ["v*"]
   pull_request: {}
   workflow_dispatch: {}
 
 permissions:
   contents: read
+
+# One group per ref: a newer pull-request push cancels the older run, while main and tag runs
+# queue instead so :latest follows commit order (only the newest pending run is kept).
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
