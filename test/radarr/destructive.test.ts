@@ -93,3 +93,90 @@ describe('Radarr destructive tools on the wire (defaults only)', () => {
     ]);
   });
 });
+
+describe('radarr_import_folder needs confirm unless it copies', () => {
+  const folder = '/downloads/Movie.1999';
+  const candidate = {
+    id: 21,
+    path: '/downloads/Movie.1999/Movie.1999.mkv',
+    relativePath: 'Movie.1999.mkv',
+    folderName: 'Movie.1999',
+    size: 2000,
+    movie: { id: 1, title: 'Movie', year: 1999, overview: 'long', images: [] },
+    quality: { quality: { id: 7, name: 'Bluray-1080p' }, revision: { version: 1, real: 0 } },
+    languages: [{ id: 1, name: 'English' }],
+    rejections: [],
+  };
+  let posts: unknown[] = [];
+  beforeEach(() => {
+    posts = [];
+    server.use(
+      http.get(`${base}/manualimport`, () => HttpResponse.json([candidate])),
+      http.post(`${base}/command`, async ({ request }) => {
+        posts.push(await request.json());
+        return HttpResponse.json({ id: 42, name: 'DownloadedMoviesScan', status: 'queued' });
+      }),
+    );
+  });
+
+  const preview = [
+    { method: 'GET', path: '/api/v3/manualimport', query: { folder, filterExistingFiles: 'true' } },
+  ];
+
+  it.each([
+    ['Move', { importMode: 'Move' }],
+    ['Auto', { importMode: 'Auto' }],
+    ['omitted importMode', {}],
+  ])('%s without confirm posts no command and previews the candidates', async (_label, mode) => {
+    const result = await call('radarr_import_folder', { path: folder, ...mode });
+    expect(wire).toEqual(preview);
+    expect(posts).toEqual([]);
+    expect(result).toEqual({
+      total: 1,
+      candidates: [
+        expect.objectContaining({
+          path: candidate.path,
+          quality: 'Bluray-1080p',
+          movie: { id: 1, title: 'Movie', year: 1999 },
+          rejections: [],
+        }),
+      ],
+      confirmRequired: true,
+      note: expect.stringMatching(/confirm=true runs the scan.*Move.*source folder.*seeding/s),
+    });
+  });
+
+  it('Copy without confirm runs the scan', async () => {
+    await call('radarr_import_folder', { path: folder, importMode: 'Copy' });
+    expect(wire).toEqual([{ method: 'POST', path: '/api/v3/command', query: {} }]);
+    expect(posts).toEqual([{ name: 'DownloadedMoviesScan', path: folder, importMode: 'Copy' }]);
+  });
+
+  it('confirm: true runs a Move scan', async () => {
+    const result = await call('radarr_import_folder', {
+      path: folder,
+      importMode: 'Move',
+      confirm: true,
+    });
+    expect(wire).toEqual([{ method: 'POST', path: '/api/v3/command', query: {} }]);
+    expect(posts).toEqual([{ name: 'DownloadedMoviesScan', path: folder, importMode: 'Move' }]);
+    expect(result).toMatchObject({ commandId: 42, status: 'queued' });
+  });
+
+  it("confirm given as the string 'true' runs nothing", async () => {
+    expect(() =>
+      call('radarr_import_folder', { path: folder, importMode: 'Move', confirm: 'true' }),
+    ).toThrow();
+    expect(wire).toEqual([]);
+    const tool = tools.find((t) => t.name === 'radarr_import_folder');
+    // Past the schema too: only a literal true runs the scan.
+    const result = await tool?.handler({
+      path: folder,
+      importMode: 'Move',
+      confirm: 'true',
+    } as never);
+    expect(wire).toEqual(preview);
+    expect(posts).toEqual([]);
+    expect(result).toMatchObject({ confirmRequired: true });
+  });
+});

@@ -791,14 +791,18 @@ exports[`arr tool surface > keeps every Radarr tool as it is 1`] = `
     "name": "radarr_get_status",
   },
   {
-    "description": "Scan a folder and import any movie file found into an existing movie entry in Radarr. This is asynchronous — it returns a command id that can be polled with radarr_get_command. Important: the movie must already exist in Radarr for the file to attach to it; otherwise the scan will not import it. Use folderPath from radarr_list_unmapped_folders.",
+    "description": "Scan a folder and import any movie file found into an existing movie entry in Radarr. This is asynchronous — it returns a command id that can be polled with radarr_get_command. Important: the movie must already exist in Radarr for the file to attach to it; otherwise the scan will not import it. Use folderPath from radarr_list_unmapped_folders. Unless importMode is Copy, it needs confirm: true: without it the tool runs nothing and returns the candidates radarr_manual_import would list for the folder. Move (and Auto, which can resolve to it) takes the files out of the source folder, which breaks a torrent that is still seeding.",
     "effect": "destructive",
     "input": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
       "properties": {
+        "confirm": {
+          "description": "true runs the scan; without it the tool only lists candidates, unless importMode is Copy",
+          "type": "boolean",
+        },
         "importMode": {
-          "description": "How to handle the file: Auto (default, let Radarr decide), Move (relocate to configured library), Copy (keep original, duplicate to library)",
+          "description": "How to handle the file: Auto (default, let Radarr decide), Move (relocate to configured library), Copy (keep original, duplicate to library); all but Copy need confirm: true",
           "enum": [
             "Auto",
             "Move",
@@ -1798,14 +1802,18 @@ exports[`arr tool surface > keeps every Sonarr tool as it is 1`] = `
     "name": "sonarr_find_duplicate_series",
   },
   {
-    "description": "Scan a folder and import any episode files found into existing series entries in Sonarr. This is asynchronous — it returns a command id that can be polled with sonarr_get_command. Important: the series must already exist in Sonarr for files to attach to it; otherwise the scan will not import them. Use folderPath from sonarr_list_unmapped_folders.",
+    "description": "Scan a folder and import any episode files found into existing series entries in Sonarr. This is asynchronous — it returns a command id that can be polled with sonarr_get_command. Important: the series must already exist in Sonarr for files to attach to it; otherwise the scan will not import them. Use folderPath from sonarr_list_unmapped_folders. Unless importMode is Copy, it needs confirm: true: without it the tool runs nothing and returns the candidates sonarr_manual_import would list for the folder. Move (and Auto, which can resolve to it) takes the files out of the source folder, which breaks a torrent that is still seeding.",
     "effect": "destructive",
     "input": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
       "properties": {
+        "confirm": {
+          "description": "true runs the scan; without it the tool only lists candidates, unless importMode is Copy",
+          "type": "boolean",
+        },
         "importMode": {
-          "description": "How to handle files: Auto (default, let Sonarr decide), Move (relocate to configured library), Copy (keep original, duplicate to library)",
+          "description": "How to handle files: Auto (default, let Sonarr decide), Move (relocate to configured library), Copy (keep original, duplicate to library); all but Copy need confirm: true",
           "enum": [
             "Auto",
             "Move",

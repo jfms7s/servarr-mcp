@@ -14,6 +14,9 @@ import {
   MAX_CANDIDATES,
   buildImportFiles,
   checkSource,
+  importFolderConfirmInput,
+  importFolderNeedsConfirm,
+  importFolderPreview,
   manualImportInput,
 } from '../arr/manual-import.js';
 import { pickDefined } from '../arr/payload.js';
@@ -785,7 +788,10 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
         'Scan a folder and import any movie file found into an existing movie entry in Radarr. ' +
         'This is asynchronous — it returns a command id that can be polled with radarr_get_command. ' +
         'Important: the movie must already exist in Radarr for the file to attach to it; otherwise the scan will not import it. ' +
-        'Use folderPath from radarr_list_unmapped_folders.',
+        'Use folderPath from radarr_list_unmapped_folders. ' +
+        'Unless importMode is Copy, it needs confirm: true: without it the tool runs nothing and returns the ' +
+        'candidates radarr_manual_import would list for the folder. Move (and Auto, which can resolve to it) takes ' +
+        'the files out of the source folder, which breaks a torrent that is still seeding.',
       inputSchema: {
         path: z
           .string()
@@ -796,10 +802,15 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
           .enum(['Auto', 'Move', 'Copy'])
           .optional()
           .describe(
-            'How to handle the file: Auto (default, let Radarr decide), Move (relocate to configured library), Copy (keep original, duplicate to library)',
+            'How to handle the file: Auto (default, let Radarr decide), Move (relocate to configured library), Copy (keep original, duplicate to library); all but Copy need confirm: true',
           ),
+        confirm: importFolderConfirmInput(),
       },
-      handler: async ({ path, importMode }) => {
+      handler: async ({ path, importMode, confirm }) => {
+        if (importFolderNeedsConfirm(importMode, confirm)) {
+          const candidates = await client.getManualImport({ folder: path });
+          return importFolderPreview(candidates, summarizeManualImportCandidate);
+        }
         const command = await client.runCommand({
           name: 'DownloadedMoviesScan',
           path,

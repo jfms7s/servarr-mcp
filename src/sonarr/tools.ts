@@ -14,6 +14,9 @@ import {
   MAX_CANDIDATES,
   buildImportFiles,
   checkSource,
+  importFolderConfirmInput,
+  importFolderNeedsConfirm,
+  importFolderPreview,
   manualImportInput,
 } from '../arr/manual-import.js';
 import { pickDefined } from '../arr/payload.js';
@@ -883,7 +886,10 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
         'Scan a folder and import any episode files found into existing series entries in Sonarr. ' +
         'This is asynchronous — it returns a command id that can be polled with sonarr_get_command. ' +
         'Important: the series must already exist in Sonarr for files to attach to it; otherwise the scan will not import them. ' +
-        'Use folderPath from sonarr_list_unmapped_folders.',
+        'Use folderPath from sonarr_list_unmapped_folders. ' +
+        'Unless importMode is Copy, it needs confirm: true: without it the tool runs nothing and returns the ' +
+        'candidates sonarr_manual_import would list for the folder. Move (and Auto, which can resolve to it) takes ' +
+        'the files out of the source folder, which breaks a torrent that is still seeding.',
       inputSchema: {
         path: z
           .string()
@@ -894,10 +900,15 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
           .enum(['Auto', 'Move', 'Copy'])
           .optional()
           .describe(
-            'How to handle files: Auto (default, let Sonarr decide), Move (relocate to configured library), Copy (keep original, duplicate to library)',
+            'How to handle files: Auto (default, let Sonarr decide), Move (relocate to configured library), Copy (keep original, duplicate to library); all but Copy need confirm: true',
           ),
+        confirm: importFolderConfirmInput(),
       },
-      handler: async ({ path, importMode }) => {
+      handler: async ({ path, importMode, confirm }) => {
+        if (importFolderNeedsConfirm(importMode, confirm)) {
+          const candidates = await client.getManualImport({ folder: path });
+          return importFolderPreview(candidates, summarizeManualImportCandidate);
+        }
         const command = await client.runCommand({
           name: 'DownloadedEpisodesScan',
           path,

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- `radarr_import_folder` and `sonarr_import_folder` take a `confirm` flag. Unless `importMode` is `Copy`, a call without `confirm: true` posts no `DownloadedMoviesScan` / `DownloadedEpisodesScan` and returns the candidates `*_manual_import` lists for the folder, with a note that `Move` (and `Auto`, which can resolve to it) takes the files out of the source folder and breaks a torrent that is still seeding. Callers that imported a folder in one call now need `confirm: true` (or `importMode: Copy`).
+
 ## v1.2.0 (2026-12-02)
 
 Runtime and dependency upgrades; no tool changes.

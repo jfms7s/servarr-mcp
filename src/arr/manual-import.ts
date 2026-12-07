@@ -123,3 +123,41 @@ export function buildImportFiles<T extends ManualImportCandidateBase, F>(
     );
   return { paths: selected, files };
 }
+
+// <prefix>_import_folder posts DownloadedMoviesScan / DownloadedEpisodesScan, whose importMode
+// is capitalised. Only Copy leaves the source folder alone; Move, and Auto (the default, which
+// moves a download its client no longer seeds), take the files out of it. So anything but Copy
+// needs a literal confirm: true, and without it the tool previews with the manual-import listing.
+
+/** The confirm input of <prefix>_import_folder. */
+export function importFolderConfirmInput() {
+  return z
+    .boolean()
+    .optional()
+    .describe(
+      'true runs the scan; without it the tool only lists candidates, unless importMode is Copy',
+    );
+}
+
+export const IMPORT_FOLDER_NOTE =
+  'Nothing imported. confirm=true runs the scan. ' +
+  'Move (and Auto, which can resolve to it) takes the files out of the source folder, which breaks ' +
+  'a torrent that is still seeding; importMode Copy keeps them and needs no confirm.';
+
+/** Whether <prefix>_import_folder must preview instead of scanning. */
+export function importFolderNeedsConfirm(
+  importMode: string | undefined,
+  confirm: unknown,
+): boolean {
+  return importMode !== 'Copy' && confirm !== true;
+}
+
+/** The stage-one listing <prefix>_manual_import returns, with the import-folder note. */
+export function importFolderPreview<T, S>(candidates: T[], summarize: (candidate: T) => S) {
+  return {
+    total: candidates.length,
+    candidates: candidates.slice(0, MAX_CANDIDATES).map(summarize),
+    confirmRequired: true,
+    note: IMPORT_FOLDER_NOTE,
+  };
+}

@@ -1111,6 +1111,7 @@ describe('createRadarrTools', () => {
     const get = toolsFor({ runCommand });
     const result = (await get('radarr_import_folder').handler({
       path: '/unmapped/NewMovie (2021)',
+      confirm: true,
     })) as unknown as { commandId: number; status: string };
     expect(runCommand).toHaveBeenCalledWith({
       name: 'DownloadedMoviesScan',
@@ -1130,6 +1131,7 @@ describe('createRadarrTools', () => {
     await get('radarr_import_folder').handler({
       path: '/unmapped/Movie (2020)',
       importMode: 'Move',
+      confirm: true,
     });
     expect(runCommand).toHaveBeenCalledWith({
       name: 'DownloadedMoviesScan',

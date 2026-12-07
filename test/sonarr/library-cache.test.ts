@@ -151,7 +151,7 @@ describe('Sonarr library cache', () => {
 
     it('sonarr_import_folder', async () => {
       await client.listSeries();
-      await tool('sonarr_import_folder').handler({ path: '/downloads/Show 9' });
+      await tool('sonarr_import_folder').handler({ path: '/downloads/Show 9', confirm: true });
       await client.listSeries();
       expect(seriesGets).toBe(2);
     });

@@ -127,3 +127,93 @@ describe('Sonarr destructive tools on the wire (defaults only)', () => {
     expect(result).toEqual([expect.objectContaining({ id: 11, monitored: false })]);
   });
 });
+
+describe('sonarr_import_folder needs confirm unless it copies', () => {
+  const folder = '/downloads/Show.S01E01';
+  const candidate = {
+    id: 11,
+    path: '/downloads/Show.S01E01/Show.S01E01.mkv',
+    relativePath: 'Show.S01E01.mkv',
+    folderName: 'Show.S01E01',
+    size: 1000,
+    series: { id: 1, title: 'Show', overview: 'long', images: [] },
+    seasonNumber: 1,
+    episodes: [{ id: 19, seasonNumber: 1, episodeNumber: 1, title: 'Pilot', overview: 'x' }],
+    quality: { quality: { id: 4, name: 'HDTV-720p' }, revision: { version: 1, real: 0 } },
+    languages: [{ id: 1, name: 'English' }],
+    rejections: [],
+  };
+  let posts: unknown[] = [];
+  beforeEach(() => {
+    posts = [];
+    server.use(
+      http.get(`${base}/manualimport`, () => HttpResponse.json([candidate])),
+      http.post(`${base}/command`, async ({ request }) => {
+        posts.push(await request.json());
+        return HttpResponse.json({ id: 42, name: 'DownloadedEpisodesScan', status: 'queued' });
+      }),
+    );
+  });
+
+  const preview = [
+    { method: 'GET', path: '/api/v3/manualimport', query: { folder, filterExistingFiles: 'true' } },
+  ];
+
+  it.each([
+    ['Move', { importMode: 'Move' }],
+    ['Auto', { importMode: 'Auto' }],
+    ['omitted importMode', {}],
+  ])('%s without confirm posts no command and previews the candidates', async (_label, mode) => {
+    const result = await call('sonarr_import_folder', { path: folder, ...mode });
+    expect(wire).toEqual(preview);
+    expect(posts).toEqual([]);
+    expect(result).toEqual({
+      total: 1,
+      candidates: [
+        expect.objectContaining({
+          path: candidate.path,
+          quality: 'HDTV-720p',
+          series: { id: 1, title: 'Show' },
+          episodes: [{ id: 19, seasonNumber: 1, episodeNumber: 1, title: 'Pilot' }],
+          rejections: [],
+        }),
+      ],
+      confirmRequired: true,
+      note: expect.stringMatching(/confirm=true runs the scan.*Move.*source folder.*seeding/s),
+    });
+  });
+
+  it('Copy without confirm runs the scan', async () => {
+    await call('sonarr_import_folder', { path: folder, importMode: 'Copy' });
+    expect(wire).toEqual([{ method: 'POST', path: '/api/v3/command', query: {} }]);
+    expect(posts).toEqual([{ name: 'DownloadedEpisodesScan', path: folder, importMode: 'Copy' }]);
+  });
+
+  it('confirm: true runs a Move scan', async () => {
+    const result = await call('sonarr_import_folder', {
+      path: folder,
+      importMode: 'Move',
+      confirm: true,
+    });
+    expect(wire).toEqual([{ method: 'POST', path: '/api/v3/command', query: {} }]);
+    expect(posts).toEqual([{ name: 'DownloadedEpisodesScan', path: folder, importMode: 'Move' }]);
+    expect(result).toMatchObject({ commandId: 42, status: 'queued' });
+  });
+
+  it("confirm given as the string 'true' runs nothing", async () => {
+    expect(() =>
+      call('sonarr_import_folder', { path: folder, importMode: 'Move', confirm: 'true' }),
+    ).toThrow();
+    expect(wire).toEqual([]);
+    const tool = tools.find((t) => t.name === 'sonarr_import_folder');
+    // Past the schema too: only a literal true runs the scan.
+    const result = await tool?.handler({
+      path: folder,
+      importMode: 'Move',
+      confirm: 'true',
+    } as never);
+    expect(wire).toEqual(preview);
+    expect(posts).toEqual([]);
+    expect(result).toMatchObject({ confirmRequired: true });
+  });
+});
