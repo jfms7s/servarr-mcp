@@ -12,8 +12,11 @@ on:
 permissions:
   contents: read
 
-# One group per ref: a newer pull-request push cancels the older run, while main and tag runs
-# queue instead so :latest follows commit order (only the newest pending run is kept).
+# One group per ref: a newer pull-request push cancels the older run. A started main or tag run
+# is never cancelled, but GitHub keeps only one pending run per group, so a pending (not yet
+# started) main run is replaced by a newer one; needs-build.sh therefore builds unless the
+# previous head's own run succeeded. A v* tag run is in its own group and also pushes :latest,
+# so :latest is whichever image was pushed last, not necessarily the newest commit.
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -64,13 +67,18 @@ jobs:
           include-hidden-files: true
           retention-days: 7
 
-  # Whether build-push has anything to build: a push to main that only touches Markdown runs the
-  # tests but builds no image. Tags and manual runs always build.
+  # Whether build-push has anything to build: a push to main that only touches Markdown, and whose
+  # previous head's run succeeded, runs the tests but builds no image. Tags and manual runs always
+  # build.
   changes:
     if: >-
       github.event_name != 'pull_request'
       && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
+    # actions: read lets needs-build.sh look up the previous head's run with gh.
+    permissions:
+      contents: read
+      actions: read
     outputs:
       build: ${{ steps.diff.outputs.build }}
     steps:
@@ -85,6 +93,7 @@ jobs:
           REF: ${{ github.ref }}
           BEFORE: ${{ github.event.before }}
           SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci/needs-build.sh >> "$GITHUB_OUTPUT"
 
   build-push:
