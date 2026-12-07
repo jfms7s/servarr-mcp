@@ -94,7 +94,7 @@ describe('Radarr destructive tools on the wire (defaults only)', () => {
   });
 });
 
-describe('radarr_import_folder needs confirm unless it copies', () => {
+describe('radarr_import_folder needs confirm in every importMode', () => {
   const folder = '/downloads/Movie.1999';
   const candidate = {
     id: 21,
@@ -126,9 +126,11 @@ describe('radarr_import_folder needs confirm unless it copies', () => {
   it.each([
     ['Move', { importMode: 'Move' }],
     ['Auto', { importMode: 'Auto' }],
+    ['Copy', { importMode: 'Copy' }],
     ['omitted importMode', {}],
-  ])('%s without confirm posts no command and previews the candidates', async (_label, mode) => {
-    const result = await call('radarr_import_folder', { path: folder, ...mode });
+    ['confirm: false', { importMode: 'Copy', confirm: false }],
+  ])('%s without confirm posts no command and previews the candidates', async (_label, args) => {
+    const result = await call('radarr_import_folder', { path: folder, ...args });
     expect(wire).toEqual(preview);
     expect(posts).toEqual([]);
     expect(result).toEqual({
@@ -142,14 +144,44 @@ describe('radarr_import_folder needs confirm unless it copies', () => {
         }),
       ],
       confirmRequired: true,
-      note: expect.stringMatching(/confirm=true runs the scan.*Move.*source folder.*seeding/s),
+      note: expect.stringMatching(
+        /confirm=true runs the scan.*Auto as Move.*source folder.*seeding.*Copy.*upgrade.*approximation.*radarr_manual_import/s,
+      ),
     });
   });
 
-  it('Copy without confirm runs the scan', async () => {
-    await call('radarr_import_folder', { path: folder, importMode: 'Copy' });
+  it('confirm: true runs a Copy scan', async () => {
+    await call('radarr_import_folder', { path: folder, importMode: 'Copy', confirm: true });
     expect(wire).toEqual([{ method: 'POST', path: '/api/v3/command', query: {} }]);
     expect(posts).toEqual([{ name: 'DownloadedMoviesScan', path: folder, importMode: 'Copy' }]);
+  });
+
+  it('a preview of more than 100 candidates lists 100 and the real total', async () => {
+    const many = Array.from({ length: 101 }, (_, i) => ({
+      ...candidate,
+      id: i,
+      path: `${folder}/Movie.1999.${i}.mkv`,
+    }));
+    server.use(http.get(`${base}/manualimport`, () => HttpResponse.json(many)));
+    const result = (await call('radarr_import_folder', { path: folder })) as {
+      total: number;
+      candidates: { path: string }[];
+    };
+    expect(posts).toEqual([]);
+    expect(result.total).toBe(101);
+    expect(result.candidates).toHaveLength(100);
+    expect(result.candidates[99]?.path).toBe(`${folder}/Movie.1999.99.mkv`);
+  });
+
+  it('a failing preview read is an error and posts no command', async () => {
+    server.use(
+      http.get(`${base}/manualimport`, () =>
+        HttpResponse.json({ message: 'boom' }, { status: 500 }),
+      ),
+    );
+    await expect(call('radarr_import_folder', { path: folder })).rejects.toThrow();
+    expect(wire).toEqual(preview);
+    expect(posts).toEqual([]);
   });
 
   it('confirm: true runs a Move scan', async () => {

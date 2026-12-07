@@ -1352,6 +1352,7 @@ describe('createSonarrTools', () => {
     await get('sonarr_import_folder').handler({
       path: '/unmapped/Series',
       importMode: 'Copy',
+      confirm: true,
     });
     expect(runCommand).toHaveBeenCalledWith({
       name: 'DownloadedEpisodesScan',
