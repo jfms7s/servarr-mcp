@@ -123,3 +123,51 @@ export function buildImportFiles<T extends ManualImportCandidateBase, F>(
     );
   return { paths: selected, files };
 }
+
+// <prefix>_import_folder posts DownloadedMoviesScan / DownloadedEpisodesScan, whose importMode
+// is capitalised. The tool sends no download-client id, so Auto should be treated as Move. Move
+// takes the files out of the source folder (and the service may remove the emptied folder), which
+// breaks a torrent still seeding from it. Copy leaves the source but, like the other modes, can
+// replace an existing library file the service counts as an upgrade. So every importMode needs a
+// literal confirm: true, and without it the tool previews with the manual-import listing.
+
+/** The confirm input of <prefix>_import_folder. */
+export function importFolderConfirmInput() {
+  return z
+    .boolean()
+    .optional()
+    .describe('true runs the scan; without it the tool only lists candidates');
+}
+
+/** The note on the <prefix>_import_folder preview. */
+export function importFolderNote(prefix: string): string {
+  return (
+    'Nothing imported. confirm=true runs the scan. ' +
+    'This tool sends no download-client id, so treat Auto as Move. Move takes the files out of the ' +
+    'source folder (and the service may remove the emptied folder), which breaks a torrent still ' +
+    'seeding from it. Copy leaves the source but, like the other modes, can replace an existing ' +
+    'library file the service counts as an upgrade. ' +
+    'This list is an approximation: it matches each file on its own, while the scan matches by ' +
+    "folder and applies the service's own import decisions, so the result can differ; use " +
+    `${prefix}_manual_import for file-by-file control.`
+  );
+}
+
+/** Whether <prefix>_import_folder must preview instead of scanning: anything but a literal true. */
+export function importFolderNeedsConfirm(confirm: unknown): boolean {
+  return confirm !== true;
+}
+
+/** The stage-one listing <prefix>_manual_import returns, with the import-folder note. */
+export function importFolderPreview<T, S>(
+  prefix: string,
+  candidates: T[],
+  summarize: (candidate: T) => S,
+) {
+  return {
+    total: candidates.length,
+    candidates: candidates.slice(0, MAX_CANDIDATES).map(summarize),
+    confirmRequired: true,
+    note: importFolderNote(prefix),
+  };
+}

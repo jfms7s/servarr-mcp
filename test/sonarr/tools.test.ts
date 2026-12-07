@@ -1332,6 +1332,7 @@ describe('createSonarrTools', () => {
     const get = toolsFor({ runCommand });
     const result = (await get('sonarr_import_folder').handler({
       path: '/unmapped/NewSeries',
+      confirm: true,
     })) as unknown as { commandId: number; status: string };
     expect(runCommand).toHaveBeenCalledWith({
       name: 'DownloadedEpisodesScan',
@@ -1351,6 +1352,7 @@ describe('createSonarrTools', () => {
     await get('sonarr_import_folder').handler({
       path: '/unmapped/Series',
       importMode: 'Copy',
+      confirm: true,
     });
     expect(runCommand).toHaveBeenCalledWith({
       name: 'DownloadedEpisodesScan',

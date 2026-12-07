@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- `radarr_import_folder` and `sonarr_import_folder` take a `confirm` flag. In every `importMode`, a call without `confirm: true` posts no `DownloadedMoviesScan` / `DownloadedEpisodesScan` and returns the candidates `*_manual_import` lists for the folder, with a note: the tool sends no download-client id, so `Auto` should be treated as `Move`; `Move` takes the files out of the source folder (and the service may remove the emptied folder), which breaks a torrent still seeding from it; `Copy` leaves the source but, like the other modes, can replace an existing library file the service counts as an upgrade. The listing matches each file on its own while the scan matches by folder, so the scan's result can differ; `*_manual_import` gives file-by-file control. Callers that imported a folder in one call now need `confirm: true`.
+
 ## v1.2.0 (2026-12-02)
 
 Runtime and dependency upgrades; no tool changes.

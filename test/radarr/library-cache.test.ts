@@ -159,7 +159,7 @@ describe('Radarr library cache', () => {
 
     it('radarr_import_folder', async () => {
       await client.listMovies();
-      await tool('radarr_import_folder').handler({ path: '/downloads/Movie 9' });
+      await tool('radarr_import_folder').handler({ path: '/downloads/Movie 9', confirm: true });
       await client.listMovies();
       expect(movieGets).toBe(2);
     });
