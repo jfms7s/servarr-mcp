@@ -12,13 +12,7 @@ import type {
   SearchResult,
   TvDetails,
 } from './types.js';
-
-const MAX_OVERVIEW = 300;
-
-function truncateOverview(overview: string | undefined): string | undefined {
-  if (!overview) return undefined;
-  return overview.length > MAX_OVERVIEW ? `${overview.slice(0, MAX_OVERVIEW)}...` : overview;
-}
+import { truncateOverview } from '../text.js';
 
 export interface MediaInfoSummary {
   id: number;

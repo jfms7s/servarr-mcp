@@ -9,24 +9,21 @@ import type {
   RadarrManualImportCandidate,
   RenameMovieResource,
 } from './types.js';
-import { rejectionReasons } from '../arr/manual-import.js';
-import { redactHistoryData } from '../arr/redact.js';
-import { summarizeMediaFileRef, type MediaFileRef } from '../arr/shape.js';
-
-const MAX_OVERVIEW = 300;
-
-function truncateOverview(overview: string | undefined): string | undefined {
-  if (!overview) return undefined;
-  return overview.length > MAX_OVERVIEW ? `${overview.slice(0, MAX_OVERVIEW)}...` : overview;
-}
-
-// Lists pass { overview: false }: a plot summary is the bulk of a list row
-// (about 300 of 700 characters) and rarely what a list query is after.
-// Lookups, add and update keep it -- they are few rows, and the overview
-// helps pick the right title.
-export interface SummaryOptions {
-  overview?: boolean;
-}
+import {
+  summarizeArrBlocklistRecord,
+  summarizeArrHistoryRecord,
+  summarizeArrManualImportCandidate,
+  summarizeArrQueueRecord,
+  summarizeMediaFileRef,
+  toGb,
+  type BlocklistSummaryBase,
+  type HistorySummaryBase,
+  type ManualImportCandidateSummaryBase,
+  type MediaFileRef,
+  type QueueSummaryBase,
+  type SummaryOptions,
+} from '../arr/shape.js';
+import { truncateOverview } from '../text.js';
 
 export interface MovieSummary {
   id: number;
@@ -88,44 +85,12 @@ export function summarizeMovieDetail(movie: Movie): MovieDetail {
   };
 }
 
-export interface QueueSummary {
-  id: number;
+export interface QueueSummary extends QueueSummaryBase {
   movieId?: number;
-  title: string;
-  status: string;
-  /** The arr's verdict on the import: ok, warning or error. */
-  trackedDownloadStatus?: string;
-  trackedDownloadState?: string;
-  /** The download client's id, the join key into the client. */
-  downloadId?: string;
-  percentComplete: number;
-  timeleft?: string;
-  indexer?: string;
-  downloadClient?: string;
-  errorMessage?: string;
-  statusMessages?: string[];
 }
 
 export function summarizeQueueRecord(record: QueueRecord): QueueSummary {
-  const percentComplete =
-    record.size > 0 ? Math.round(((record.size - record.sizeleft) / record.size) * 100) : 0;
-  const statusMessages = record.statusMessages?.flatMap((entry) => entry.messages);
-
-  return {
-    id: record.id,
-    movieId: record.movieId,
-    title: record.title,
-    status: record.status,
-    trackedDownloadStatus: record.trackedDownloadStatus,
-    trackedDownloadState: record.trackedDownloadState,
-    downloadId: record.downloadId,
-    percentComplete,
-    timeleft: record.timeleft,
-    indexer: record.indexer,
-    downloadClient: record.downloadClient,
-    errorMessage: record.errorMessage,
-    statusMessages: statusMessages?.length ? statusMessages : undefined,
-  };
+  return summarizeArrQueueRecord(record, { movieId: record.movieId });
 }
 
 // See the note on sonarr/shape.ts's list summaries: a TypeScript interface
@@ -150,50 +115,26 @@ export function summarizeMovieFile(file: MovieFile): MovieFileSummary {
     id: file.id,
     movieId: file.movieId,
     relativePath: file.relativePath,
-    sizeGb: Math.round((file.size / 1024 ** 3) * 100) / 100,
+    sizeGb: toGb(file.size),
     dateAdded: file.dateAdded,
     quality: file.quality?.quality.name,
   };
 }
 
-export interface HistorySummary {
-  id: number;
+export interface HistorySummary extends HistorySummaryBase {
   movieId: number;
-  sourceTitle: string;
-  eventType: string;
-  date: string;
-  data?: Record<string, string>;
 }
 
 export function summarizeHistoryRecord(record: HistoryRecord): HistorySummary {
-  return {
-    id: record.id,
-    movieId: record.movieId,
-    sourceTitle: record.sourceTitle,
-    eventType: record.eventType,
-    date: record.date,
-    data: redactHistoryData(record.data),
-  };
+  return summarizeArrHistoryRecord(record, { movieId: record.movieId });
 }
 
-export interface BlocklistSummary {
-  id: number;
+export interface BlocklistSummary extends BlocklistSummaryBase {
   movieId: number;
-  sourceTitle: string;
-  date: string;
-  protocol?: string;
-  indexer?: string;
 }
 
 export function summarizeBlocklistRecord(record: BlocklistRecord): BlocklistSummary {
-  return {
-    id: record.id,
-    movieId: record.movieId,
-    sourceTitle: record.sourceTitle,
-    date: record.date,
-    protocol: record.protocol,
-    indexer: record.indexer,
-  };
+  return summarizeArrBlocklistRecord(record, { movieId: record.movieId });
 }
 
 export interface CollectionSummary {
@@ -253,7 +194,7 @@ export function summarizeRelease(release: Release, rank: number): ReleaseSummary
     indexerId: release.indexerId,
     title: release.title,
     quality: release.quality?.quality.name,
-    sizeGb: Math.round((release.size / 1024 ** 3) * 100) / 100,
+    sizeGb: toGb(release.size),
     ageDays: release.age,
     indexer: release.indexer,
     protocol: release.protocol,
@@ -288,17 +229,8 @@ export function summarizeRenamePreview(resource: RenameMovieResource): RenamePre
 
 export { summarizeUnmappedFolder, type UnmappedFolderSummary } from '../arr/shape.js';
 
-export interface RadarrManualImportCandidateSummary {
-  path: string;
-  size: number;
-  quality?: string;
-  languages?: string[];
-  releaseGroup?: string;
+export interface RadarrManualImportCandidateSummary extends ManualImportCandidateSummaryBase {
   movie?: { id: number; title: string; year?: number };
-  /** True when the movie already has a file, which importing would replace. */
-  replacesExistingFile: boolean;
-  /** The arr's reasons for refusing the file; empty when it would import it. */
-  rejections: string[];
 }
 
 /** Whether importing the candidate would replace the movie's file already in the library. */
@@ -309,18 +241,10 @@ export function candidateReplacesFile(candidate: RadarrManualImportCandidate): b
 export function summarizeManualImportCandidate(
   candidate: RadarrManualImportCandidate,
 ): RadarrManualImportCandidateSummary {
-  return {
-    path: candidate.path,
-    size: candidate.size,
-    quality: candidate.quality?.quality.name,
-    languages: candidate.languages?.map((language) => language.name),
-    releaseGroup: candidate.releaseGroup,
-    movie: candidate.movie && {
-      id: candidate.movie.id,
-      title: candidate.movie.title,
-      year: candidate.movie.year,
-    },
-    replacesExistingFile: candidateReplacesFile(candidate),
-    rejections: rejectionReasons(candidate.rejections),
+  const movie = candidate.movie && {
+    id: candidate.movie.id,
+    title: candidate.movie.title,
+    year: candidate.movie.year,
   };
+  return summarizeArrManualImportCandidate(candidate, { movie }, candidateReplacesFile(candidate));
 }

@@ -9,28 +9,21 @@ import type {
   Series,
   SonarrManualImportCandidate,
 } from './types.js';
-import { rejectionReasons } from '../arr/manual-import.js';
-import { redactHistoryData } from '../arr/redact.js';
-import { summarizeMediaFileRef, type MediaFileRef } from '../arr/shape.js';
-
-const MAX_OVERVIEW = 300;
-
-function toGb(bytes: number): number {
-  return Math.round((bytes / 1024 ** 3) * 100) / 100;
-}
-
-function truncateOverview(overview: string | undefined): string | undefined {
-  if (!overview) return undefined;
-  return overview.length > MAX_OVERVIEW ? `${overview.slice(0, MAX_OVERVIEW)}...` : overview;
-}
-
-// Lists pass { overview: false }: a plot summary is the bulk of a list row
-// (about 300 of 700 characters) and rarely what a list query is after.
-// Lookups, add and update keep it -- they are few rows, and the overview
-// helps pick the right title.
-export interface SummaryOptions {
-  overview?: boolean;
-}
+import {
+  summarizeArrBlocklistRecord,
+  summarizeArrHistoryRecord,
+  summarizeArrManualImportCandidate,
+  summarizeArrQueueRecord,
+  summarizeMediaFileRef,
+  toGb,
+  type BlocklistSummaryBase,
+  type HistorySummaryBase,
+  type ManualImportCandidateSummaryBase,
+  type MediaFileRef,
+  type QueueSummaryBase,
+  type SummaryOptions,
+} from '../arr/shape.js';
+import { truncateOverview } from '../text.js';
 
 export interface SeriesSummary {
   id: number;
@@ -146,47 +139,16 @@ export function summarizeEpisodeDetail(episode: Episode): EpisodeDetail {
   };
 }
 
-export interface QueueSummary {
-  id: number;
+export interface QueueSummary extends QueueSummaryBase {
   seriesId?: number;
   episodeId?: number;
-  title: string;
-  status: string;
-  /** The arr's verdict on the import: ok, warning or error. */
-  trackedDownloadStatus?: string;
-  trackedDownloadState?: string;
-  /** The download client's id, the join key into the client. */
-  downloadId?: string;
-  percentComplete: number;
-  timeleft?: string;
-  indexer?: string;
-  downloadClient?: string;
-  errorMessage?: string;
-  statusMessages?: string[];
 }
 
 export function summarizeQueueRecord(record: QueueRecord): QueueSummary {
-  const percentComplete =
-    record.size > 0 ? Math.round(((record.size - record.sizeleft) / record.size) * 100) : 0;
-
-  const statusMessages = record.statusMessages?.flatMap((entry) => entry.messages);
-
-  return {
-    id: record.id,
+  return summarizeArrQueueRecord(record, {
     seriesId: record.seriesId,
     episodeId: record.episodeId,
-    title: record.title,
-    status: record.status,
-    trackedDownloadStatus: record.trackedDownloadStatus,
-    trackedDownloadState: record.trackedDownloadState,
-    downloadId: record.downloadId,
-    percentComplete,
-    timeleft: record.timeleft,
-    indexer: record.indexer,
-    downloadClient: record.downloadClient,
-    errorMessage: record.errorMessage,
-    statusMessages: statusMessages?.length ? statusMessages : undefined,
-  };
+  });
 }
 
 // The four summaries below exist because a TypeScript interface does not
@@ -223,49 +185,24 @@ export function summarizeEpisodeFile(file: EpisodeFile): EpisodeFileSummary {
   };
 }
 
-export interface HistorySummary {
-  id: number;
+export interface HistorySummary extends HistorySummaryBase {
   episodeId: number;
   seriesId: number;
-  sourceTitle: string;
-  eventType: string;
-  date: string;
-  data?: Record<string, string>;
 }
 
 export function summarizeHistoryRecord(record: HistoryRecord): HistorySummary {
-  return {
-    id: record.id,
+  return summarizeArrHistoryRecord(record, {
     episodeId: record.episodeId,
     seriesId: record.seriesId,
-    sourceTitle: record.sourceTitle,
-    eventType: record.eventType,
-    date: record.date,
-    // Kept but filtered: the event's own detail (why an import was rejected,
-    // where a file landed) is the substance of a history row, but its URL
-    // fields embed indexer API keys, so those are dropped and credentials scrubbed.
-    data: redactHistoryData(record.data),
-  };
+  });
 }
 
-export interface BlocklistSummary {
-  id: number;
+export interface BlocklistSummary extends BlocklistSummaryBase {
   seriesId: number;
-  sourceTitle: string;
-  date: string;
-  protocol?: string;
-  indexer?: string;
 }
 
 export function summarizeBlocklistRecord(record: BlocklistRecord): BlocklistSummary {
-  return {
-    id: record.id,
-    seriesId: record.seriesId,
-    sourceTitle: record.sourceTitle,
-    date: record.date,
-    protocol: record.protocol,
-    indexer: record.indexer,
-  };
+  return summarizeArrBlocklistRecord(record, { seriesId: record.seriesId });
 }
 
 // A raw search returned 13 releases as ~64 KB (~5 KB each), and rejections are kept
@@ -332,19 +269,10 @@ export function summarizeRenamePreview(resource: RenameEpisodeResource): RenameP
 
 export { summarizeUnmappedFolder, type UnmappedFolderSummary } from '../arr/shape.js';
 
-export interface SonarrManualImportCandidateSummary {
-  path: string;
-  size: number;
-  quality?: string;
-  languages?: string[];
-  releaseGroup?: string;
+export interface SonarrManualImportCandidateSummary extends ManualImportCandidateSummaryBase {
   series?: { id: number; title: string };
   seasonNumber?: number;
   episodes?: Array<{ id: number; seasonNumber: number; episodeNumber: number; title?: string }>;
-  /** True when one of the episodes already has a file, which importing would replace. */
-  replacesExistingFile: boolean;
-  /** The arr's reasons for refusing the file; empty when it would import it. */
-  rejections: string[];
 }
 
 /** Whether importing the candidate would replace a file already in the library. */
@@ -357,12 +285,7 @@ export function candidateReplacesFile(candidate: SonarrManualImportCandidate): b
 export function summarizeManualImportCandidate(
   candidate: SonarrManualImportCandidate,
 ): SonarrManualImportCandidateSummary {
-  return {
-    path: candidate.path,
-    size: candidate.size,
-    quality: candidate.quality?.quality.name,
-    languages: candidate.languages?.map((language) => language.name),
-    releaseGroup: candidate.releaseGroup,
+  const mapping = {
     series: candidate.series && { id: candidate.series.id, title: candidate.series.title },
     seasonNumber: candidate.seasonNumber,
     episodes: candidate.episodes?.map(({ id, seasonNumber, episodeNumber, title }) => ({
@@ -371,7 +294,6 @@ export function summarizeManualImportCandidate(
       episodeNumber,
       title,
     })),
-    replacesExistingFile: candidateReplacesFile(candidate),
-    rejections: rejectionReasons(candidate.rejections),
   };
+  return summarizeArrManualImportCandidate(candidate, mapping, candidateReplacesFile(candidate));
 }

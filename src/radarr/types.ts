@@ -1,15 +1,12 @@
-import type { ManualImportRejection } from '../arr/manual-import.js';
-export type {
-  DiskSpace,
-  HealthCheck,
-  PageParams,
-  PagedResponse,
-  QualityProfile,
-  RootFolder,
-  SystemStatus,
-  Tag,
-  UnmappedFolder,
+import type {
+  BlocklistRecordBase,
+  HistoryRecordBase,
+  ManualImportCandidateFields,
+  ManualImportFileFields,
+  QueueRecordBase,
+  ReleaseBase,
 } from '../arr/types.js';
+export type { PageParams, PagedResponse, QualityProfile, UnmappedFolder } from '../arr/types.js';
 
 export interface Language {
   id: number;
@@ -67,40 +64,16 @@ export interface MovieFile {
   quality?: { quality: { id: number; name: string } };
 }
 
-export interface QueueRecord {
-  id: number;
+export interface QueueRecord extends QueueRecordBase {
   movieId?: number;
-  title: string;
-  status: string;
-  trackedDownloadStatus?: string;
-  trackedDownloadState?: string;
-  /** The download client's id for the item (the torrent hash for Transmission). */
-  downloadId?: string;
-  size: number;
-  sizeleft: number;
-  timeleft?: string;
-  errorMessage?: string;
-  downloadClient?: string;
-  indexer?: string;
-  statusMessages?: Array<{ title?: string; messages: string[] }>;
 }
 
-export interface HistoryRecord {
-  id: number;
+export interface HistoryRecord extends HistoryRecordBase {
   movieId: number;
-  sourceTitle: string;
-  eventType: string;
-  date: string;
-  data?: Record<string, string>;
 }
 
-export interface BlocklistRecord {
-  id: number;
+export interface BlocklistRecord extends BlocklistRecordBase {
   movieId: number;
-  sourceTitle: string;
-  date: string;
-  protocol?: string;
-  indexer?: string;
 }
 
 export interface Collection {
@@ -124,65 +97,17 @@ export interface CommandPayload {
 }
 
 /** One row of GET /manualimport: a file the arr found, its mapping, and why it would refuse it. */
-export interface RadarrManualImportCandidate {
-  path: string;
-  relativePath?: string;
-  folderName?: string;
-  name?: string;
-  size: number;
+export interface RadarrManualImportCandidate extends ManualImportCandidateFields {
   movie?: { id: number; title: string; year?: number; movieFileId?: number; hasFile?: boolean };
-  releaseGroup?: string;
-  quality?: { quality: { id: number; name: string } };
-  languages?: Array<{ id: number; name: string }>;
-  indexerFlags?: number;
-  downloadId?: string;
-  rejections?: ManualImportRejection[];
 }
 
 /** One file of the ManualImport command, built from a candidate. */
-export interface RadarrManualImportFile {
-  path: string;
-  folderName?: string;
+export interface RadarrManualImportFile extends ManualImportFileFields {
   movieId: number;
-  quality?: { quality: { id: number; name: string } };
-  languages?: Array<{ id: number; name: string }>;
-  releaseGroup?: string;
-  indexerFlags?: number;
-  downloadId?: string;
 }
 
-export interface CommandResource {
-  id: number;
-  name: string;
-  status: string;
-  queued?: string;
-  started?: string;
-  ended?: string;
-  message?: string;
-}
-
-export interface Release {
-  guid: string;
-  title: string;
-  indexerId: number;
-  indexer: string;
-  size: number;
-  age: number;
-  protocol: string;
-  seeders?: number;
-  leechers?: number;
-  releaseGroup?: string;
+export interface Release extends ReleaseBase {
   edition?: string;
-  languages?: Array<{ id: number; name: string }>;
-  quality?: { quality: { id: number; name: string } };
-  customFormatScore?: number;
-  approved: boolean;
-  rejections?: string[];
-}
-
-export interface GrabReleasePayload {
-  guid: string;
-  indexerId: number;
 }
 
 export interface MovieEditorPayload {
