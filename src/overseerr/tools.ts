@@ -21,6 +21,37 @@ import {
 
 const DEFAULT_CREDITS_LIMIT = 50;
 
+const takeSkipInput = {
+  take: z.number().int().min(1).max(100).optional().describe('Max results (default 20)'),
+  skip: z.number().int().min(0).optional().describe('Results to skip, for pagination'),
+};
+
+const discoverInput = {
+  page: z.number().int().min(1).optional().describe('Page number, starting at 1 (default 1)'),
+  genre: z.string().optional().describe('TMDB genre id'),
+  language: z.string().optional().describe('ISO 639-1 language code, e.g. "en"'),
+};
+
+/** The optional fields of overseerr_update_request that are forwarded when given, in send order. */
+const UPDATE_REQUEST_FIELDS = [
+  'rootFolder',
+  'profileId',
+  'serverId',
+  'is4k',
+  'seasons',
+  'languageProfileId',
+  'userId',
+] as const;
+
+/** The update payload: mediaType plus each optional field the caller actually set. */
+function updatePayload(args: UpdateRequestPayload): UpdateRequestPayload {
+  const payload: UpdateRequestPayload = { mediaType: args.mediaType };
+  for (const field of UPDATE_REQUEST_FIELDS) {
+    if (args[field] !== undefined) Object.assign(payload, { [field]: args[field] });
+  }
+  return payload;
+}
+
 // Newest first by release (movie) or first-air (TV) date. ISO dates compare
 // as strings; undated credits (announced, not yet scheduled) sort last.
 function byNewest(a: CreditRoleSummary, b: CreditRoleSummary): number {
@@ -70,9 +101,7 @@ export function createOverseerrTools(client: OverseerrClient): ToolDefinition[] 
       description:
         'Discover popular and upcoming movies from TMDB, optionally filtered by genre id. Does not require a search term.',
       inputSchema: {
-        page: z.number().int().min(1).optional().describe('Page number, starting at 1 (default 1)'),
-        genre: z.string().optional().describe('TMDB genre id'),
-        language: z.string().optional().describe('ISO 639-1 language code, e.g. "en"'),
+        ...discoverInput,
       },
       handler: async (args) => {
         const result = await client.discoverMovies(args);
@@ -86,9 +115,7 @@ export function createOverseerrTools(client: OverseerrClient): ToolDefinition[] 
       description:
         'Discover popular and upcoming TV shows from TMDB, optionally filtered by genre id. Does not require a search term.',
       inputSchema: {
-        page: z.number().int().min(1).optional().describe('Page number, starting at 1 (default 1)'),
-        genre: z.string().optional().describe('TMDB genre id'),
-        language: z.string().optional().describe('ISO 639-1 language code, e.g. "en"'),
+        ...discoverInput,
       },
       handler: async (args) => {
         const result = await client.discoverTv(args);
@@ -182,8 +209,7 @@ export function createOverseerrTools(client: OverseerrClient): ToolDefinition[] 
         "List media requests. Only the API key owner's own requests are returned unless the key has admin/manage-requests permissions in Overseerr. " +
         'Pass includeCounts: true to add counts, the number of requests by status (total, movie, tv, pending, approved, declined, processing, available), at the cost of one more upstream call.',
       inputSchema: {
-        take: z.number().int().min(1).max(100).optional().describe('Max results (default 20)'),
-        skip: z.number().int().min(0).optional().describe('Results to skip, for pagination'),
+        ...takeSkipInput,
         filter: z
           .enum([
             'all',
@@ -308,8 +334,7 @@ export function createOverseerrTools(client: OverseerrClient): ToolDefinition[] 
       effect: 'read',
       description: 'List media items known to Overseerr with their availability status.',
       inputSchema: {
-        take: z.number().int().min(1).max(100).optional().describe('Max results (default 20)'),
-        skip: z.number().int().min(0).optional().describe('Results to skip, for pagination'),
+        ...takeSkipInput,
         filter: z
           .enum(['all', 'available', 'partial', 'allavailable', 'processing', 'pending', 'deleted'])
           .optional()
@@ -348,8 +373,7 @@ export function createOverseerrTools(client: OverseerrClient): ToolDefinition[] 
       description:
         'List Overseerr users. Requires the API key to have user-management permissions.',
       inputSchema: {
-        take: z.number().int().min(1).max(100).optional().describe('Max results (default 20)'),
-        skip: z.number().int().min(0).optional().describe('Results to skip, for pagination'),
+        ...takeSkipInput,
         sort: z
           .enum(['created', 'updated', 'requests', 'displayname'])
           .optional()
@@ -472,19 +496,7 @@ export function createOverseerrTools(client: OverseerrClient): ToolDefinition[] 
         if (args.mediaType === 'tv' && (args.seasons === undefined || args.seasons.length === 0)) {
           throw new Error('seasons is required when mediaType is "tv"');
         }
-        const payload: UpdateRequestPayload = {
-          mediaType: args.mediaType,
-        };
-        if (args.rootFolder !== undefined) payload.rootFolder = args.rootFolder;
-        if (args.profileId !== undefined) payload.profileId = args.profileId;
-        if (args.serverId !== undefined) payload.serverId = args.serverId;
-        if (args.is4k !== undefined) payload.is4k = args.is4k;
-        if (args.seasons !== undefined) payload.seasons = args.seasons;
-        if (args.languageProfileId !== undefined)
-          payload.languageProfileId = args.languageProfileId;
-        if (args.userId !== undefined) payload.userId = args.userId;
-
-        const result = await client.updateRequest(args.requestId, payload);
+        const result = await client.updateRequest(args.requestId, updatePayload(args));
         return summarizeMediaRequest(result);
       },
     }),

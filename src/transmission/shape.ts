@@ -1,4 +1,4 @@
-import { TorrentStatus, type TransmissionTorrent } from './types.js';
+import { TorrentStatus, type TransmissionTorrent, type TransmissionTrackerStat } from './types.js';
 
 const STATUS_NAMES: Record<number, string> = {
   [TorrentStatus.Stopped]: 'stopped',
@@ -85,6 +85,22 @@ function iso(epochSeconds: number | undefined): string | undefined {
   return epochSeconds && epochSeconds > 0 ? new Date(epochSeconds * 1000).toISOString() : undefined;
 }
 
+/** A tracker count, unless Transmission has none yet (it reports a negative number). */
+function knownCount(count: number | undefined): number | undefined {
+  return count !== undefined && count >= 0 ? count : undefined;
+}
+
+function summarizeTracker(tracker: TransmissionTrackerStat) {
+  return {
+    host: tracker.host,
+    lastAnnounceResult: tracker.lastAnnounceResult || undefined,
+    lastAnnounceSucceeded: tracker.lastAnnounceSucceeded,
+    lastAnnounceAt: iso(tracker.lastAnnounceTime),
+    seeders: knownCount(tracker.seederCount),
+    leechers: knownCount(tracker.leecherCount),
+  };
+}
+
 export function summarizeTorrentDetail(torrent: TransmissionTorrent) {
   return {
     ...summarizeTorrent(torrent),
@@ -94,19 +110,6 @@ export function summarizeTorrentDetail(torrent: TransmissionTorrent) {
     peersSendingToUs: torrent.peersSendingToUs,
     addedAt: iso(torrent.addedDate),
     doneAt: iso(torrent.doneDate),
-    trackers: (torrent.trackerStats ?? []).map((tracker) => ({
-      host: tracker.host,
-      lastAnnounceResult: tracker.lastAnnounceResult || undefined,
-      lastAnnounceSucceeded: tracker.lastAnnounceSucceeded,
-      lastAnnounceAt: iso(tracker.lastAnnounceTime),
-      seeders:
-        tracker.seederCount !== undefined && tracker.seederCount >= 0
-          ? tracker.seederCount
-          : undefined,
-      leechers:
-        tracker.leecherCount !== undefined && tracker.leecherCount >= 0
-          ? tracker.leecherCount
-          : undefined,
-    })),
+    trackers: (torrent.trackerStats ?? []).map(summarizeTracker),
   };
 }

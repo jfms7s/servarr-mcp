@@ -31,7 +31,12 @@ const SPECS = {
 
 const TARGETS = [
   { product: 'sonarr', name: 'series', schema: 'SeriesResource', endpoint: 'GET /api/v3/series' },
-  { product: 'sonarr', name: 'episode', schema: 'EpisodeResource', endpoint: 'GET /api/v3/episode' },
+  {
+    product: 'sonarr',
+    name: 'episode',
+    schema: 'EpisodeResource',
+    endpoint: 'GET /api/v3/episode',
+  },
   { product: 'sonarr', name: 'queue', schema: 'QueueResource', endpoint: 'GET /api/v3/queue' },
   { product: 'radarr', name: 'movie', schema: 'MovieResource', endpoint: 'GET /api/v3/movie' },
   { product: 'radarr', name: 'queue', schema: 'QueueResource', endpoint: 'GET /api/v3/queue' },
@@ -41,7 +46,12 @@ const TARGETS = [
     schema: 'IndexerResource',
     endpoint: 'GET /api/v1/indexer',
   },
-  { product: 'overseerr', name: 'request', schema: 'MediaRequest', endpoint: 'GET /api/v1/request' },
+  {
+    product: 'overseerr',
+    name: 'request',
+    schema: 'MediaRequest',
+    endpoint: 'GET /api/v1/request',
+  },
   {
     product: 'overseerr',
     name: 'movie',
@@ -64,29 +74,42 @@ function resolve(spec, schema) {
   return current ?? {};
 }
 
-function example(spec, raw, name, index, depth) {
-  const schema = resolve(spec, raw);
-  for (const key of ['allOf', 'oneOf', 'anyOf']) {
-    if (!schema[key]) continue;
-    const parts = key === 'allOf' ? schema[key] : schema[key].slice(0, 1);
-    const merged = {};
-    for (const part of parts) Object.assign(merged, example(spec, part, name, index, depth));
-    return merged;
-  }
-  if (schema.enum) return schema.enum[index % schema.enum.length];
-  const type = Array.isArray(schema.type) ? schema.type.find((t) => t !== 'null') : schema.type;
-  if (schema.properties || type === 'object') {
-    if (depth >= MAX_DEPTH) return {};
-    return Object.fromEntries(
-      Object.entries(schema.properties ?? {}).map(([key, value]) => [
-        key,
-        example(spec, value, key, index, depth + 1),
-      ]),
-    );
-  }
+const COMPOSITIONS = ['allOf', 'oneOf', 'anyOf'];
+
+/** The schema's own type, ignoring a nullable marker such as ["string", "null"]. */
+function schemaType(schema) {
+  return Array.isArray(schema.type) ? schema.type.find((t) => t !== 'null') : schema.type;
+}
+
+/** allOf merges every part; oneOf and anyOf take the first. Undefined when there is none. */
+function composedExample(spec, schema, name, index, depth) {
+  const key = COMPOSITIONS.find((candidate) => schema[candidate]);
+  if (!key) return undefined;
+  const parts = key === 'allOf' ? schema[key] : schema[key].slice(0, 1);
+  const merged = {};
+  for (const part of parts) Object.assign(merged, example(spec, part, name, index, depth));
+  return merged;
+}
+
+function objectExample(spec, schema, index, depth) {
+  if (depth >= MAX_DEPTH) return {};
+  return Object.fromEntries(
+    Object.entries(schema.properties ?? {}).map(([key, value]) => [
+      key,
+      example(spec, value, key, index, depth + 1),
+    ]),
+  );
+}
+
+function stringExample(schema, name, index) {
+  if (schema.format === 'date-time') return `2026-01-0${index + 1}T00:00:00Z`;
+  if (schema.format === 'date') return `2026-01-0${index + 1}`;
+  if (/path$/i.test(name)) return `/data/${name}-${index + 1}`;
+  return `${name}-${index + 1}`;
+}
+
+function scalarExample(schema, type, name, index) {
   switch (type) {
-    case 'array':
-      return depth >= MAX_DEPTH ? [] : [example(spec, schema.items ?? {}, name, index, depth + 1)];
     case 'integer':
       return index + 1;
     case 'number':
@@ -94,13 +117,23 @@ function example(spec, raw, name, index, depth) {
     case 'boolean':
       return index % 2 === 0;
     case 'string':
-      if (schema.format === 'date-time') return `2026-01-0${index + 1}T00:00:00Z`;
-      if (schema.format === 'date') return `2026-01-0${index + 1}`;
-      if (/path$/i.test(name)) return `/data/${name}-${index + 1}`;
-      return `${name}-${index + 1}`;
+      return stringExample(schema, name, index);
     default:
       return `${name}-${index + 1}`;
   }
+}
+
+function example(spec, raw, name, index, depth) {
+  const schema = resolve(spec, raw);
+  const composed = composedExample(spec, schema, name, index, depth);
+  if (composed) return composed;
+  if (schema.enum) return schema.enum[index % schema.enum.length];
+  const type = schemaType(schema);
+  if (schema.properties || type === 'object') return objectExample(spec, schema, index, depth);
+  if (type === 'array') {
+    return depth >= MAX_DEPTH ? [] : [example(spec, schema.items ?? {}, name, index, depth + 1)];
+  }
+  return scalarExample(schema, type, name, index);
 }
 
 const [specsDir] = process.argv.slice(2);
