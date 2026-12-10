@@ -87,9 +87,23 @@ export function summarizeSearchResponse(response: SearchResponse): SearchRespons
   };
 }
 
-export type MovieDetailsSummary = Omit<
+/** The fields summarizeMovieDetails emits, named so a new API field doesn't join silently. */
+export type MovieDetailsSummary = Pick<
   MovieDetails,
-  'popularity' | 'productionCompanies' | 'mediaInfo'
+  | 'id'
+  | 'imdbId'
+  | 'title'
+  | 'originalTitle'
+  | 'overview'
+  | 'tagline'
+  | 'releaseDate'
+  | 'runtime'
+  | 'status'
+  | 'posterPath'
+  | 'backdropPath'
+  | 'voteAverage'
+  | 'voteCount'
+  | 'genres'
 > & { mediaInfo?: MediaInfoSummary };
 
 export function summarizeMovieDetails(movie: MovieDetails): MovieDetailsSummary {
@@ -112,9 +126,26 @@ export function summarizeMovieDetails(movie: MovieDetails): MovieDetailsSummary 
   };
 }
 
-export type TvDetailsSummary = Omit<TvDetails, 'popularity' | 'networks' | 'mediaInfo'> & {
-  mediaInfo?: MediaInfoSummary;
-};
+/** The fields summarizeTvDetails emits, named so a new API field doesn't join silently. */
+export type TvDetailsSummary = Pick<
+  TvDetails,
+  | 'id'
+  | 'name'
+  | 'originalName'
+  | 'overview'
+  | 'tagline'
+  | 'firstAirDate'
+  | 'lastAirDate'
+  | 'status'
+  | 'numberOfEpisodes'
+  | 'numberOfSeasons'
+  | 'posterPath'
+  | 'backdropPath'
+  | 'voteAverage'
+  | 'voteCount'
+  | 'genres'
+  | 'seasons'
+> & { mediaInfo?: MediaInfoSummary };
 
 export function summarizeTvDetails(tv: TvDetails): TvDetailsSummary {
   return {
