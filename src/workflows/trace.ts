@@ -3,7 +3,7 @@ import type { PagedResponse } from '../arr/types.js';
 import { ArrApiError, isCancelled, isTimedOut } from '../http/errors.js';
 import { defineTool, type ToolDefinition } from '../mcp/types.js';
 import type { OverseerrClient } from '../overseerr/client.js';
-import type { MediaInfo, MediaRequest } from '../overseerr/types.js';
+import type { MediaInfo, MediaRequest, TvDetails } from '../overseerr/types.js';
 import type { ProwlarrClient } from '../prowlarr/client.js';
 import type { RadarrClient } from '../radarr/client.js';
 import {
@@ -101,6 +101,8 @@ const yearOf = (date: string | undefined) => {
   return Number.isFinite(year) && year > 0 ? year : undefined;
 };
 const isNotFound = (error: unknown) => error instanceof ArrApiError && error.status === 404;
+const withYear = (title: string, year: number | undefined) => (year ? `${title} (${year})` : title);
+const tvdbIdOf = (tv: TvDetails) => tv.mediaInfo?.tvdbId ?? tv.externalIds?.tvdbId ?? undefined;
 
 /**
  * Returns an error a stage can report as its product not answering. Anything else is
@@ -117,13 +119,12 @@ function reportable(error: unknown): ArrApiError {
  * the error message can carry a path or base URL, which the trace does not repeat.
  */
 function unreachable(product: string, error: ArrApiError): string {
-  const why =
-    error.status !== undefined
-      ? `HTTP ${error.status}`
-      : isTimedOut(error)
-        ? 'timeout'
-        : 'connection failed';
-  return `${product} unreachable: ${why}`;
+  return `${product} unreachable: ${failureKind(error)}`;
+}
+
+function failureKind(error: ArrApiError): string {
+  if (error.status !== undefined) return `HTTP ${error.status}`;
+  return isTimedOut(error) ? 'timeout' : 'connection failed';
 }
 
 type Read<T> = { value: T } | { error: string };
@@ -212,51 +213,85 @@ async function resolveTitle(
   ];
 }
 
+async function resolveByTitle(
+  title: string,
+  mediaType: TraceMediaType | undefined,
+  clients: TraceClients,
+): Promise<Resolved> {
+  const found = await resolveTitle(title, mediaType, clients);
+  const searched = clients.overseerr ? 'Overseerr search' : 'Radarr/Sonarr lookup';
+  if (found.length === 0) return { fail: `${searched} found nothing for "${title}"` };
+  if (found.length > 1) return { candidates: found.slice(0, MAX_CANDIDATES), total: found.length };
+  const [only] = found as [TraceCandidate];
+  return {
+    target: {
+      mediaType: only.mediaType,
+      tmdbId: only.tmdbId,
+      tvdbId: only.tvdbId,
+      title: withYear(only.title, only.year),
+    },
+  };
+}
+
+/** The media type an Overseerr request names, if it names one. */
+function requestMediaType(request: MediaRequest): TraceMediaType | undefined {
+  const raw = request.type ?? request.media?.mediaType;
+  return raw === 'tv' || raw === 'movie' ? raw : undefined;
+}
+
+/**
+ * The media type of a request's target: what the request names, else the given mediaType,
+ * else a guess from the TVDB id. A given mediaType that contradicts the request is an error.
+ */
+function targetMediaType(
+  request: MediaRequest,
+  requestId: number,
+  given: TraceMediaType | undefined,
+): TraceMediaType {
+  const inferred = requestMediaType(request);
+  if (inferred && given && given !== inferred)
+    throw new Error(
+      `mediaType ${given} does not match Overseerr request ` +
+        `${requestId}, which is a ${inferred} request: leave out mediaType`,
+    );
+  return inferred ?? given ?? (request.media?.tvdbId ? 'tv' : 'movie');
+}
+
+/** The request, or undefined when Overseerr has no request with this id. */
+async function fetchRequest(
+  requestId: number,
+  overseerr: NonNullable<TraceClients['overseerr']>,
+): Promise<MediaRequest | undefined> {
+  try {
+    return await overseerr.getRequest(requestId);
+  } catch (error) {
+    if (isNotFound(error)) return undefined;
+    throw error;
+  }
+}
+
+async function resolveByRequest(
+  requestId: number,
+  mediaType: TraceMediaType | undefined,
+  overseerr: NonNullable<TraceClients['overseerr']>,
+): Promise<Resolved> {
+  const request = await fetchRequest(requestId, overseerr);
+  if (!request) return { fail: `Overseerr has no request ${requestId}` };
+  const media = request.media;
+  return {
+    target: {
+      mediaType: targetMediaType(request, requestId, mediaType),
+      tmdbId: media?.tmdbId ?? undefined,
+      tvdbId: media?.tvdbId ?? undefined,
+      request,
+    },
+  };
+}
+
 async function resolveTarget(input: TraceInput, clients: TraceClients): Promise<Resolved> {
-  if (input.title !== undefined) {
-    const found = await resolveTitle(input.title, input.mediaType, clients);
-    const searched = clients.overseerr ? 'Overseerr search' : 'Radarr/Sonarr lookup';
-    if (found.length === 0) return { fail: `${searched} found nothing for "${input.title}"` };
-    if (found.length > 1)
-      return { candidates: found.slice(0, MAX_CANDIDATES), total: found.length };
-    const [only] = found as [TraceCandidate];
-    return {
-      target: {
-        mediaType: only.mediaType,
-        tmdbId: only.tmdbId,
-        tvdbId: only.tvdbId,
-        title: only.year ? `${only.title} (${only.year})` : only.title,
-      },
-    };
-  }
-  if (input.overseerrRequestId !== undefined && clients.overseerr) {
-    let request: MediaRequest;
-    try {
-      request = await clients.overseerr.getRequest(input.overseerrRequestId);
-    } catch (error) {
-      if (isNotFound(error))
-        return { fail: `Overseerr has no request ${input.overseerrRequestId}` };
-      throw error;
-    }
-    const media = request.media;
-    const raw = request.type ?? media?.mediaType;
-    const inferred = raw === 'tv' || raw === 'movie' ? raw : undefined;
-    if (inferred && input.mediaType && input.mediaType !== inferred)
-      throw new Error(
-        `mediaType ${input.mediaType} does not match Overseerr request ` +
-          `${input.overseerrRequestId}, which is a ${inferred} request: leave out mediaType`,
-      );
-    const mediaType: TraceMediaType =
-      inferred ?? input.mediaType ?? (media?.tvdbId ? 'tv' : 'movie');
-    return {
-      target: {
-        mediaType,
-        tmdbId: media?.tmdbId ?? undefined,
-        tvdbId: media?.tvdbId ?? undefined,
-        request,
-      },
-    };
-  }
+  if (input.title !== undefined) return resolveByTitle(input.title, input.mediaType, clients);
+  if (input.overseerrRequestId !== undefined && clients.overseerr)
+    return resolveByRequest(input.overseerrRequestId, input.mediaType, clients.overseerr);
   if (input.tvdbId !== undefined) return { target: { mediaType: 'tv', tvdbId: input.tvdbId } };
   return { target: { mediaType: input.mediaType ?? 'movie', tmdbId: input.tmdbId } };
 }
@@ -288,31 +323,44 @@ interface RequestOutcome {
   staleFailure?: TraceStage;
 }
 
+const NO_REQUEST_OUTCOME = (): RequestOutcome => ({
+  stage: {
+    stage: 'request',
+    ok: null,
+    detail: 'no Overseerr request (added directly, or never requested)',
+  },
+  stop: false,
+});
+
+/** ", media <status>" when Overseerr reports a status for the title, else nothing. */
+function mediaStatusLabel(request: MediaRequest, media: MediaInfo | undefined): string {
+  const mediaStatus = media?.status ?? request.media?.status;
+  return mediaStatus === undefined ? '' : `, media ${MEDIA_STATUS[mediaStatus] ?? mediaStatus}`;
+}
+
+/** "request 5 by Ana": who asked is left out when Overseerr does not say. */
+function requestHead(request: MediaRequest): string {
+  const by = request.requestedBy?.displayName ?? request.requestedBy?.username;
+  return `request ${request.id}${by ? ` by ${by}` : ''}`;
+}
+
+/** "; also 2 other requests: request 3 pending approval, ..." or nothing. */
+function otherRequests(others: MediaRequest[]): string {
+  if (others.length === 0) return '';
+  const noun = others.length === 1 ? 'request' : 'requests';
+  const named = others.map((r) => `request ${r.id} ${requestLabel(r.status)}`).join(', ');
+  return `; also ${others.length} other ${noun}: ${named}`;
+}
+
 function judgeRequest(
   request: MediaRequest | undefined,
   media?: MediaInfo,
   others: MediaRequest[] = [],
 ): RequestOutcome {
-  if (!request)
-    return {
-      stage: {
-        stage: 'request',
-        ok: null,
-        detail: 'no Overseerr request (added directly, or never requested)',
-      },
-      stop: false,
-    };
-  const label = requestLabel(request.status);
-  const mediaStatus = media?.status ?? request.media?.status;
-  const mediaLabel =
-    mediaStatus === undefined ? '' : `, media ${MEDIA_STATUS[mediaStatus] ?? mediaStatus}`;
-  const by = request.requestedBy?.displayName ?? request.requestedBy?.username;
-  const who = by ? ` by ${by}` : '';
-  const head = `request ${request.id}${who}`;
-  const also = others.length
-    ? `; also ${others.length} other ${others.length === 1 ? 'request' : 'requests'}: ` +
-      others.map((r) => `request ${r.id} ${requestLabel(r.status)}`).join(', ')
-    : '';
+  if (!request) return NO_REQUEST_OUTCOME();
+  const mediaLabel = mediaStatusLabel(request, media);
+  const head = requestHead(request);
+  const also = otherRequests(others);
   const stage = (ok: boolean, detail: string): TraceStage => ({
     stage: 'request',
     ok,
@@ -349,55 +397,83 @@ function judgeRequest(
       };
     default:
       return {
-        stage: stage(true, `${head} ${label} ${day(request.updatedAt)}${mediaLabel}`),
+        stage: stage(
+          true,
+          `${head} ${requestLabel(request.status)} ${day(request.updatedAt)}${mediaLabel}`,
+        ),
         stop: false,
         status: request.status,
       };
   }
 }
 
+type OverseerrClientLike = NonNullable<TraceClients['overseerr']>;
+
+const unchecked = (detail: string): RequestOutcome => ({
+  stage: { stage: 'request', ok: null, detail },
+  stop: false,
+});
+
+/**
+ * A request id was given, so the request is in hand. A show needs its TVDB id for the record
+ * stage; without it that stage says so.
+ */
+async function judgeGivenRequest(
+  target: Target,
+  request: MediaRequest,
+  overseerr: OverseerrClientLike,
+): Promise<RequestOutcome> {
+  const tmdbId = target.tmdbId;
+  if (target.mediaType === 'tv' && target.tvdbId === undefined && tmdbId !== undefined) {
+    const read = await attempt('Overseerr', () => overseerr.getTv(tmdbId));
+    if ('value' in read) target.tvdbId = tvdbIdOf(read.value);
+  }
+  return judgeRequest(request);
+}
+
+async function traceMovieRequest(
+  target: Target,
+  overseerr: OverseerrClientLike,
+  tmdbId: number,
+  notFound: string,
+): Promise<RequestOutcome> {
+  const read = await attempt('Overseerr', () => overseerr.getMovie(tmdbId), notFound);
+  if ('error' in read) return unchecked(read.error);
+  const movie = read.value;
+  target.title ??= withYear(movie.title, yearOf(movie.releaseDate));
+  const { latest, others } = splitRequests(movie.mediaInfo?.requests);
+  return judgeRequest(latest, movie.mediaInfo, others);
+}
+
+async function traceTvRequest(
+  target: Target,
+  overseerr: OverseerrClientLike,
+  tmdbId: number,
+  notFound: string,
+): Promise<RequestOutcome> {
+  const read = await attempt('Overseerr', () => overseerr.getTv(tmdbId), notFound);
+  if ('error' in read) return unchecked(read.error);
+  const tv = read.value;
+  target.title ??= withYear(tv.name, yearOf(tv.firstAirDate));
+  target.tvdbId ??= tvdbIdOf(tv);
+  const { latest, others } = splitRequests(tv.mediaInfo?.requests);
+  return judgeRequest(latest, tv.mediaInfo, others);
+}
+
 /** Finds the Overseerr request for the target and fills in the ids and title it carries. */
 async function traceRequest(target: Target, clients: TraceClients): Promise<RequestOutcome> {
   const overseerr = clients.overseerr;
-  if (!overseerr)
-    return { stage: { stage: 'request', ok: null, detail: 'not configured' }, stop: false };
-  if (target.request) {
-    if (target.mediaType === 'tv' && target.tvdbId === undefined && target.tmdbId !== undefined) {
-      const tmdbId = target.tmdbId;
-      // The request itself is in hand; without the TVDB id the record stage says so.
-      const read = await attempt('Overseerr', () => overseerr.getTv(tmdbId));
-      if ('value' in read)
-        target.tvdbId = read.value.mediaInfo?.tvdbId ?? read.value.externalIds?.tvdbId ?? undefined;
-    }
-    return judgeRequest(target.request);
-  }
-  const unchecked = (detail: string): RequestOutcome => ({
-    stage: { stage: 'request', ok: null, detail },
-    stop: false,
-  });
+  if (!overseerr) return unchecked('not configured');
+  if (target.request) return judgeGivenRequest(target, target.request, overseerr);
   const tmdbId = target.tmdbId;
   if (tmdbId === undefined)
     return unchecked(
       'not checked: Overseerr finds requests by TMDB id; pass tmdbId with mediaType tv',
     );
   const notFound = `Overseerr has no ${target.mediaType} with TMDB id ${tmdbId}`;
-  if (target.mediaType === 'movie') {
-    const read = await attempt('Overseerr', () => overseerr.getMovie(tmdbId), notFound);
-    if ('error' in read) return unchecked(read.error);
-    const movie = read.value;
-    const year = yearOf(movie.releaseDate);
-    target.title ??= year ? `${movie.title} (${year})` : movie.title;
-    const { latest, others } = splitRequests(movie.mediaInfo?.requests);
-    return judgeRequest(latest, movie.mediaInfo, others);
-  }
-  const read = await attempt('Overseerr', () => overseerr.getTv(tmdbId), notFound);
-  if ('error' in read) return unchecked(read.error);
-  const tv = read.value;
-  const year = yearOf(tv.firstAirDate);
-  target.title ??= year ? `${tv.name} (${year})` : tv.name;
-  target.tvdbId ??= tv.mediaInfo?.tvdbId ?? tv.externalIds?.tvdbId ?? undefined;
-  const { latest, others } = splitRequests(tv.mediaInfo?.requests);
-  return judgeRequest(latest, tv.mediaInfo, others);
+  return target.mediaType === 'movie'
+    ? traceMovieRequest(target, overseerr, tmdbId, notFound)
+    : traceTvRequest(target, overseerr, tmdbId, notFound);
 }
 
 /** One arr record, reduced to what the later stages need. */
@@ -448,30 +524,34 @@ function seriesUnaired(series: {
   return undefined;
 }
 
-async function findRecord(
-  target: Target,
-  clients: TraceClients,
-): Promise<ArrRecord | undefined | string> {
-  if (target.mediaType === 'movie') {
-    if (target.tmdbId === undefined) return 'no TMDB id to find the movie by';
-    const [movie] = await clients.radarr!.listMovies({ tmdbId: target.tmdbId });
-    if (!movie) return undefined;
-    return {
-      arr: 'radarr',
-      id: movie.id,
-      title: `${movie.title} (${movie.year})`,
-      monitored: movie.monitored,
-      complete: movie.hasFile,
-      unreleased: movie.hasFile ? undefined : movieUnreleased(movie),
-      detail:
-        `Radarr id ${movie.id}, ${movie.monitored ? 'monitored' : 'unmonitored'}, ` +
-        `${movie.hasFile ? 'file on disk' : 'no file'}, quality profile ${movie.qualityProfileId}` +
-        (movie.rootFolderPath ? `, root ${movie.rootFolderPath}` : ''),
-    };
-  }
-  if (target.tvdbId === undefined)
-    return 'no TVDB id to find the series by: pass tvdbId (Overseerr maps a TMDB id when configured)';
-  const [series] = await clients.sonarr!.listSeries({ tvdbId: target.tvdbId });
+const monitoredWord = (monitored: boolean) => (monitored ? 'monitored' : 'unmonitored');
+const rootSuffix = (path: string | undefined) => (path ? `, root ${path}` : '');
+
+async function findMovieRecord(
+  radarr: NonNullable<TraceClients['radarr']>,
+  tmdbId: number,
+): Promise<ArrRecord | undefined> {
+  const [movie] = await radarr.listMovies({ tmdbId });
+  if (!movie) return undefined;
+  return {
+    arr: 'radarr',
+    id: movie.id,
+    title: `${movie.title} (${movie.year})`,
+    monitored: movie.monitored,
+    complete: movie.hasFile,
+    unreleased: movie.hasFile ? undefined : movieUnreleased(movie),
+    detail:
+      `Radarr id ${movie.id}, ${monitoredWord(movie.monitored)}, ` +
+      `${movie.hasFile ? 'file on disk' : 'no file'}, quality profile ${movie.qualityProfileId}` +
+      rootSuffix(movie.rootFolderPath),
+  };
+}
+
+async function findSeriesRecord(
+  sonarr: NonNullable<TraceClients['sonarr']>,
+  tvdbId: number,
+): Promise<ArrRecord | undefined> {
+  const [series] = await sonarr.listSeries({ tvdbId });
   if (!series) return undefined;
   const stats = series.statistics;
   const files = stats?.episodeFileCount ?? 0;
@@ -485,11 +565,25 @@ async function findRecord(
     complete,
     unreleased: seriesUnaired(series),
     detail:
-      `Sonarr id ${series.id}, ${series.monitored ? 'monitored' : 'unmonitored'}, ` +
+      `Sonarr id ${series.id}, ${monitoredWord(series.monitored)}, ` +
       `${files}/${episodes} episode files, quality profile ${series.qualityProfileId}` +
-      (series.rootFolderPath ? `, root ${series.rootFolderPath}` : '') +
+      rootSuffix(series.rootFolderPath) +
       (complete ? '' : '; sonarr_get_wanted_missing or sonarr_list_episodes name the missing ones'),
   };
+}
+
+/** The arr record for the target, a reason string when it cannot be looked up, or undefined. */
+async function findRecord(
+  target: Target,
+  clients: TraceClients,
+): Promise<ArrRecord | undefined | string> {
+  if (target.mediaType === 'movie') {
+    if (target.tmdbId === undefined) return 'no TMDB id to find the movie by';
+    return findMovieRecord(clients.radarr!, target.tmdbId);
+  }
+  if (target.tvdbId === undefined)
+    return 'no TVDB id to find the series by: pass tvdbId (Overseerr maps a TMDB id when configured)';
+  return findSeriesRecord(clients.sonarr!, target.tvdbId);
 }
 
 const newestFirst = (events: HistoryEvent[]) => events.sort((a, b) => b.date.localeCompare(a.date));
@@ -651,6 +745,200 @@ function result(
   };
 }
 
+/** The result for an input that matched nothing, or several titles. */
+function unresolvedResult(
+  input: TraceInput,
+  resolved: { fail: string } | { candidates: TraceCandidate[]; total: number },
+): TraceResult {
+  if ('fail' in resolved)
+    return result(input, input.mediaType ?? null, undefined, [
+      { stage: 'input', ok: false, detail: resolved.fail },
+    ]);
+  const listed = resolved.total > MAX_CANDIDATES ? ` (first ${MAX_CANDIDATES} listed)` : '';
+  return result(
+    input,
+    input.mediaType ?? null,
+    undefined,
+    [
+      {
+        stage: 'input',
+        ok: null,
+        detail:
+          `"${input.title}" matched ${resolved.total} titles${listed}` +
+          ': call again with the tmdbId or tvdbId of one candidate',
+      },
+    ],
+    resolved.candidates,
+  );
+}
+
+/** The record stage when the arr has no record, or the target cannot be looked up. */
+function missingRecordStage(
+  missing: undefined | string,
+  arrLabel: string,
+  requestStatus: number | undefined,
+): TraceStage {
+  const approvedNote = requestStatus === 2 ? ': the request was approved but never sent' : '';
+  return {
+    stage: 'record',
+    ok: false,
+    detail: missing ?? `not in ${arrLabel}${approvedNote}`,
+  };
+}
+
+function recordStage(record: ArrRecord): TraceStage {
+  return {
+    stage: 'record',
+    ok: record.monitored,
+    detail: record.monitored ? record.detail : `unmonitored: ${record.detail}`,
+  };
+}
+
+/** What the history and queue reads say, and so whether anything was grabbed. */
+interface DownloadFacts {
+  events?: HistoryEvent[];
+  scan?: QueueScan<QueueItem>;
+  queued: number;
+  /** A scan that stopped at its limit without finding this record cannot say nothing is queued. */
+  queueTruncated: boolean;
+  latest?: HistoryEvent;
+  lastGrab?: HistoryEvent;
+  lastImport?: HistoryEvent;
+  /** Only when both reads came back in full can the trace say nothing was grabbed. */
+  nothingGrabbed: boolean;
+  notReleased: boolean;
+}
+
+function readFacts(
+  record: ArrRecord,
+  historyRead: Read<HistoryEvent[]>,
+  queueRead: Read<QueueScan<QueueItem>>,
+): DownloadFacts {
+  const events = 'value' in historyRead ? historyRead.value : undefined;
+  const scan = 'value' in queueRead ? queueRead.value : undefined;
+  const queued = scan?.items.length ?? 0;
+  const queueTruncated = scan?.truncatedAt !== undefined && queued === 0;
+  const lastGrab = events?.find((e) => e.eventType === 'grabbed');
+  const readInFull = events !== undefined && scan !== undefined && !queueTruncated;
+  const nothingGrabbed = !record.complete && readInFull && !lastGrab && queued === 0;
+  return {
+    events,
+    scan,
+    queued,
+    queueTruncated,
+    latest: events?.[0],
+    lastGrab,
+    lastImport: events?.find((e) => /imported$/i.test(e.eventType)),
+    nothingGrabbed,
+    notReleased: nothingGrabbed && record.unreleased !== undefined,
+  };
+}
+
+function queueStageFor(
+  queueRead: Read<QueueScan<QueueItem>>,
+  facts: DownloadFacts,
+  arr: ArrRecord['arr'],
+): TraceStage {
+  if ('error' in queueRead) return { stage: 'queue', ok: null, detail: queueRead.error };
+  if (facts.queueTruncated)
+    return {
+      stage: 'queue',
+      ok: null,
+      detail: `not checked: queue truncated at ${queueRead.value.truncatedAt} rows, none of them for this record`,
+    };
+  return describeQueue(queueRead.value, arr);
+}
+
+/** Why Prowlarr was not asked, in the order the reasons are checked. */
+function indexersSkipReason(
+  record: ArrRecord,
+  facts: DownloadFacts,
+  queueStage: TraceStage,
+): string {
+  if (record.complete) return 'skipped: available';
+  if (facts.events === undefined || facts.scan === undefined)
+    return 'skipped: history or queue unreadable';
+  if (facts.queued > 0) return `skipped: queued (${queueStage.detail})`;
+  if (facts.queueTruncated && !facts.lastGrab) return 'skipped: queue truncated';
+  if (facts.notReleased) return 'skipped: not released yet';
+  return 'skipped: a grab exists';
+}
+
+/** Prowlarr is asked only when nothing was grabbed and the title is out. */
+async function indexersStage(
+  record: ArrRecord,
+  facts: DownloadFacts,
+  queueStage: TraceStage,
+  clients: TraceClients,
+  now: Date,
+): Promise<TraceStage> {
+  if (facts.nothingGrabbed && !facts.notReleased) return traceIndexers(clients, now);
+  return {
+    stage: 'indexers',
+    ok: null,
+    detail: indexersSkipReason(record, facts, queueStage),
+  };
+}
+
+/** The history stage once both reads are in: what the latest events say about the grab. */
+function judgeHistory(
+  record: ArrRecord,
+  facts: DownloadFacts,
+  indexerStage: TraceStage,
+): TraceStage {
+  const { latest, lastGrab, lastImport, nothingGrabbed, notReleased } = facts;
+  if (latest && FAILURE_EVENTS.has(latest.eventType.toLowerCase()))
+    return { stage: 'history', ok: false, detail: `latest event ${describeEvent(latest)}` };
+  if (notReleased && record.monitored)
+    return {
+      stage: 'history',
+      ok: true,
+      detail: `not released yet (${record.unreleased}); nothing to grab until it is`,
+    };
+  if (nothingGrabbed && record.monitored && indexerStage.ok !== false)
+    return {
+      stage: 'history',
+      ok: false,
+      detail: `monitored but nothing grabbed yet; run ${record.arr}_search_releases`,
+    };
+  const parts = [
+    lastGrab ? `last grab ${describeEvent(lastGrab)}` : 'no grab',
+    lastImport ? `last import ${day(lastImport.date)}` : 'no import yet',
+  ];
+  if (nothingGrabbed && indexerStage.ok === false) parts.push('see indexers');
+  return { stage: 'history', ok: true, detail: parts.join(', ') };
+}
+
+function historyStageFor(
+  historyRead: Read<HistoryEvent[]>,
+  record: ArrRecord,
+  facts: DownloadFacts,
+  indexerStage: TraceStage,
+): TraceStage {
+  const stage: TraceStage =
+    'error' in historyRead
+      ? { stage: 'history', ok: null, detail: historyRead.error }
+      : judgeHistory(record, facts, indexerStage);
+  if (facts.events) stage.events = facts.events.slice(0, MAX_EVENTS);
+  return stage;
+}
+
+/** The history, queue and indexers stages for a record the arr holds. */
+async function traceDownload(
+  record: ArrRecord,
+  clients: TraceClients,
+  now: Date,
+): Promise<TraceStage[]> {
+  const [historyRead, queueRead] = await Promise.all([
+    readHistory(record, clients),
+    readQueue(record, clients),
+  ]);
+  const facts = readFacts(record, historyRead, queueRead);
+  const queueStage = queueStageFor(queueRead, facts, record.arr);
+  const indexerStage = await indexersStage(record, facts, queueStage, clients, now);
+  return [historyStageFor(historyRead, record, facts, indexerStage), queueStage, indexerStage];
+}
+
 /**
  * Walks one movie or series from its Overseerr request to the arr record, its history and
  * queue, and (only when nothing was grabbed) Prowlarr's indexer status. Reads only.
@@ -667,27 +955,7 @@ export async function traceTitle(
   const now = options.now ?? new Date();
 
   const resolved = await resolveTarget(input, clients);
-  if ('fail' in resolved)
-    return result(input, input.mediaType ?? null, undefined, [
-      { stage: 'input', ok: false, detail: resolved.fail },
-    ]);
-  if ('candidates' in resolved)
-    return result(
-      input,
-      input.mediaType ?? null,
-      undefined,
-      [
-        {
-          stage: 'input',
-          ok: null,
-          detail:
-            `"${input.title}" matched ${resolved.total} titles` +
-            (resolved.total > MAX_CANDIDATES ? ` (first ${MAX_CANDIDATES} listed)` : '') +
-            ': call again with the tmdbId or tvdbId of one candidate',
-        },
-      ],
-      resolved.candidates,
-    );
+  if (!('target' in resolved)) return unresolvedResult(input, resolved);
   const target = resolved.target;
   const stages: TraceStage[] = [];
 
@@ -705,102 +973,14 @@ export async function traceTitle(
 
   const record = await findRecord(target, clients);
   if (record === undefined || typeof record === 'string') {
-    const missing =
-      typeof record === 'string'
-        ? record
-        : `not in ${arrLabel}` +
-          (request.status === 2 ? ': the request was approved but never sent' : '');
-    stages.push({ stage: 'record', ok: false, detail: missing });
+    stages.push(missingRecordStage(record, arrLabel, request.status));
     return result(input, target.mediaType, target.title, stages);
   }
-  stages.push({
-    stage: 'record',
-    ok: record.monitored,
-    detail: record.monitored ? record.detail : `unmonitored: ${record.detail}`,
-  });
+  stages.push(recordStage(record));
   if (request.staleFailure && record.complete)
     stages[stages.indexOf(request.stage)] = request.staleFailure;
 
-  const [historyRead, queueRead] = await Promise.all([
-    readHistory(record, clients),
-    readQueue(record, clients),
-  ]);
-  const events = 'value' in historyRead ? historyRead.value : undefined;
-  const scan = 'value' in queueRead ? queueRead.value : undefined;
-  const items = scan?.items ?? [];
-  // A scan that stopped at its limit without finding this record cannot say nothing is queued.
-  const queueTruncated = scan?.truncatedAt !== undefined && items.length === 0;
-  const latest = events?.[0];
-  const lastGrab = events?.find((e) => e.eventType === 'grabbed');
-  const lastImport = events?.find((e) => /imported$/i.test(e.eventType));
-
-  const queueStage: TraceStage =
-    'error' in queueRead
-      ? { stage: 'queue', ok: null, detail: queueRead.error }
-      : queueTruncated
-        ? {
-            stage: 'queue',
-            ok: null,
-            detail: `not checked: queue truncated at ${queueRead.value.truncatedAt} rows, none of them for this record`,
-          }
-        : describeQueue(queueRead.value, record.arr);
-
-  // Only when both reads came back in full can the trace say nothing was grabbed.
-  const nothingGrabbed =
-    !record.complete &&
-    events !== undefined &&
-    scan !== undefined &&
-    !queueTruncated &&
-    !lastGrab &&
-    items.length === 0;
-  const notReleased = nothingGrabbed && record.unreleased !== undefined;
-  const indexerStage: TraceStage =
-    nothingGrabbed && !notReleased
-      ? await traceIndexers(clients, now)
-      : {
-          stage: 'indexers',
-          ok: null,
-          detail: record.complete
-            ? 'skipped: available'
-            : events === undefined || scan === undefined
-              ? 'skipped: history or queue unreadable'
-              : items.length > 0
-                ? `skipped: queued (${queueStage.detail})`
-                : queueTruncated && !lastGrab
-                  ? 'skipped: queue truncated'
-                  : notReleased
-                    ? 'skipped: not released yet'
-                    : 'skipped: a grab exists',
-        };
-
-  let historyStage: TraceStage;
-  if ('error' in historyRead) {
-    historyStage = { stage: 'history', ok: null, detail: historyRead.error };
-  } else if (latest && FAILURE_EVENTS.has(latest.eventType.toLowerCase())) {
-    historyStage = { stage: 'history', ok: false, detail: `latest event ${describeEvent(latest)}` };
-  } else if (notReleased && record.monitored) {
-    historyStage = {
-      stage: 'history',
-      ok: true,
-      detail: `not released yet (${record.unreleased}); nothing to grab until it is`,
-    };
-  } else if (nothingGrabbed && record.monitored && indexerStage.ok !== false) {
-    historyStage = {
-      stage: 'history',
-      ok: false,
-      detail: `monitored but nothing grabbed yet; run ${record.arr}_search_releases`,
-    };
-  } else {
-    const parts = [
-      lastGrab ? `last grab ${describeEvent(lastGrab)}` : 'no grab',
-      lastImport ? `last import ${day(lastImport.date)}` : 'no import yet',
-    ];
-    if (nothingGrabbed && indexerStage.ok === false) parts.push('see indexers');
-    historyStage = { stage: 'history', ok: true, detail: parts.join(', ') };
-  }
-  if (events) historyStage.events = events.slice(0, MAX_EVENTS);
-
-  stages.push(historyStage, queueStage, indexerStage);
+  stages.push(...(await traceDownload(record, clients, now)));
   return result(input, target.mediaType, target.title ?? record.title, stages);
 }
 
