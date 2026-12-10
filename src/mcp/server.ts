@@ -15,7 +15,7 @@ const { version } = createRequire(import.meta.url)('../../package.json') as { ve
 // Backstop for a list a tool forgot to bound: past this a result either
 // exceeds the client's tool-result limit or fills the model's context, so an
 // error that says how to narrow the call is more useful than the data.
-export const MAX_RESULT_CHARS = 50_000;
+const MAX_RESULT_CHARS = 50_000;
 
 export function toolResult(
   value: unknown,

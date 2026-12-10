@@ -1,4 +1,4 @@
-export interface ArrApiErrorOptions {
+interface ArrApiErrorOptions {
   product: string;
   method: string;
   path: string;
@@ -84,7 +84,7 @@ export class ArrApiError extends Error {
 /** The ArrApiError detail when the MCP client cancelled the tool call mid-request. */
 export const CANCELLED_DETAIL = 'request cancelled by the client';
 /** The start of the ArrApiError detail when no response came within the timeout. */
-export const TIMEOUT_DETAIL_PREFIX = 'no response within';
+const TIMEOUT_DETAIL_PREFIX = 'no response within';
 
 export function timeoutDetail(timeoutMs: number): string {
   return `${TIMEOUT_DETAIL_PREFIX} ${timeoutMs / 1000} s`;

@@ -13,6 +13,7 @@ export function useMswServer() {
   return server;
 }
 
+/** @public Needed for declaration emit of test/arr/wire-harness.ts (TS4058 when not exported). */
 export interface WireRequest {
   method: string;
   path: string;

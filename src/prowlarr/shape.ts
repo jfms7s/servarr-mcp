@@ -9,7 +9,7 @@ import type {
 } from './types.js';
 import { redactHistoryData } from '../arr/redact.js';
 
-export interface ReleaseSummary {
+interface ReleaseSummary {
   guid: string;
   title: string;
   indexer: string;
@@ -51,7 +51,7 @@ export function summarizeRelease(release: Release): ReleaseSummary {
 // client.getIndexer directly and is unaffected by anything here; shaping the
 // client rather than the tools WOULD break it.
 
-export interface IndexerSummary {
+interface IndexerSummary {
   id: number;
   name: string;
   protocol: string;
@@ -73,7 +73,7 @@ export function summarizeIndexer(indexer: Indexer): IndexerSummary {
   };
 }
 
-export interface IndexerDetail extends IndexerSummary {
+interface IndexerDetail extends IndexerSummary {
   appProfileId?: number;
   tags: number[];
   fields: Array<{ name: string; value?: unknown }>;
@@ -88,7 +88,7 @@ export function summarizeIndexerDetail(indexer: Indexer): IndexerDetail {
   };
 }
 
-export interface HistorySummary {
+interface HistorySummary {
   id: number;
   indexerId: number;
   eventType: string;
@@ -108,7 +108,7 @@ export function summarizeHistoryRecord(record: HistoryRecord): HistorySummary {
   };
 }
 
-export interface ApplicationSummary {
+interface ApplicationSummary {
   id: number;
   name: string;
   syncLevel: string;
@@ -126,7 +126,7 @@ export function summarizeApplication(application: Application): ApplicationSumma
   };
 }
 
-export interface DownloadClientSummary {
+interface DownloadClientSummary {
   id: number;
   name: string;
   enable: boolean;
@@ -146,7 +146,7 @@ export function summarizeDownloadClient(client: DownloadClient): DownloadClientS
   };
 }
 
-export interface IndexerHealthSummary {
+interface IndexerHealthSummary {
   indexerId: number;
   name?: string;
   queries?: number;

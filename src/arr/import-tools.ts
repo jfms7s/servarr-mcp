@@ -25,7 +25,7 @@ interface CommandResult {
   status: string;
 }
 
-export interface ImportFolderOptions<C, S> {
+interface ImportFolderOptions<C, S> {
   description: string;
   /** How the importMode input describes the files ("files" / "the file"). */
   importModeDescription: string;
@@ -87,7 +87,7 @@ export function createImportFolderTool<C, S>(
 }
 
 /** The arguments of `<prefix>_manual_import` the shared stages read. */
-export interface ManualImportArgs extends ManualImportSource {
+interface ManualImportArgs extends ManualImportSource {
   confirm?: boolean;
   files?: string[];
   overrideRejections?: boolean;
@@ -95,7 +95,7 @@ export interface ManualImportArgs extends ManualImportSource {
   importMode?: ManualImportMode;
 }
 
-export interface ManualImportOptions<K extends string, C, F> {
+interface ManualImportOptions<K extends string, C, F> {
   description: string;
   /** The product's own input, "seriesId" / "movieId": narrows what the arr matches. */
   idKey: K;

@@ -10,7 +10,7 @@ import type { z, ZodRawShape } from 'zod';
  */
 export type ToolEffect = 'read' | 'write' | 'destructive';
 
-export interface ToolAnnotations {
+interface ToolAnnotations {
   readOnlyHint: boolean;
   destructiveHint: boolean;
 }

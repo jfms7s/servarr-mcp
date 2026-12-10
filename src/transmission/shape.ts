@@ -21,7 +21,7 @@ export function normalizeHash(hash: string): string {
   return hash.trim().toLowerCase();
 }
 
-export function isComplete(torrent: TransmissionTorrent): boolean {
+function isComplete(torrent: TransmissionTorrent): boolean {
   return (torrent.percentDone ?? 0) >= 1;
 }
 

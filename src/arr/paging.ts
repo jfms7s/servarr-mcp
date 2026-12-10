@@ -4,7 +4,7 @@ import { z } from 'zod';
 // response (episodes, episode files, calendars). Same shape as
 // sonarr_list_series: { totalMatched, offset, limit, <rows> }.
 
-export const DEFAULT_LIST_LIMIT = 100;
+const DEFAULT_LIST_LIMIT = 100;
 
 /** Server-side paging input for the arr endpoints that page themselves (history, wanted, blocklist). */
 export const page = {

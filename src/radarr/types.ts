@@ -6,7 +6,7 @@ import type {
   QueueRecordBase,
   ReleaseBase,
 } from '../arr/types.js';
-export type { PageParams, PagedResponse, QualityProfile, UnmappedFolder } from '../arr/types.js';
+export type { PageParams, PagedResponse, QualityProfile } from '../arr/types.js';
 
 export interface Language {
   id: number;

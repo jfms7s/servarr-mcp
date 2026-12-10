@@ -25,7 +25,7 @@ import {
 } from '../arr/shape.js';
 import { truncateOverview } from '../text.js';
 
-export interface MovieSummary {
+interface MovieSummary {
   id: number;
   title: string;
   year: number;
@@ -68,7 +68,7 @@ export function summarizeMovie(movie: Movie, options: SummaryOptions = {}): Movi
 // radarr_get_movie returns this by default (full: true gives the raw record): the list
 // summary plus what a caller needs to act on one movie, without images,
 // alternateTitles, ratings or the file's mediaInfo.
-export interface MovieDetail extends MovieSummary {
+interface MovieDetail extends MovieSummary {
   rootFolderPath?: string;
   added?: string;
   minimumAvailability?: string;
@@ -85,7 +85,7 @@ export function summarizeMovieDetail(movie: Movie): MovieDetail {
   };
 }
 
-export interface QueueSummary extends QueueSummaryBase {
+interface QueueSummary extends QueueSummaryBase {
   movieId?: number;
 }
 
@@ -99,9 +99,9 @@ export function summarizeQueueRecord(record: QueueRecord): QueueSummary {
 // array is kept but reduced to identity, since an upstream collection
 // carries a full Movie object per entry.
 
-export { summarizeQualityProfile, type QualityProfileSummary } from '../arr/shape.js';
+export { summarizeQualityProfile } from '../arr/shape.js';
 
-export interface MovieFileSummary {
+interface MovieFileSummary {
   id: number;
   movieId: number;
   relativePath: string;
@@ -121,7 +121,7 @@ export function summarizeMovieFile(file: MovieFile): MovieFileSummary {
   };
 }
 
-export interface HistorySummary extends HistorySummaryBase {
+interface HistorySummary extends HistorySummaryBase {
   movieId: number;
 }
 
@@ -129,7 +129,7 @@ export function summarizeHistoryRecord(record: HistoryRecord): HistorySummary {
   return summarizeArrHistoryRecord(record, { movieId: record.movieId });
 }
 
-export interface BlocklistSummary extends BlocklistSummaryBase {
+interface BlocklistSummary extends BlocklistSummaryBase {
   movieId: number;
 }
 
@@ -137,7 +137,7 @@ export function summarizeBlocklistRecord(record: BlocklistRecord): BlocklistSumm
   return summarizeArrBlocklistRecord(record, { movieId: record.movieId });
 }
 
-export interface CollectionSummary {
+interface CollectionSummary {
   id: number;
   title: string;
   tmdbId: number;
@@ -167,7 +167,7 @@ export function summarizeCollection(collection: Collection): CollectionSummary {
 
 // Raw release payloads are ~5 KB each, and rejections are kept verbatim
 // because they are the exact reasons Radarr declines a release.
-export interface ReleaseSummary {
+interface ReleaseSummary {
   rank: number;
   guid: string;
   indexerId: number;
@@ -209,7 +209,7 @@ export function summarizeRelease(release: Release, rank: number): ReleaseSummary
   };
 }
 
-export interface RenamePreviewSummary {
+interface RenamePreviewSummary {
   id: number;
   movieId: number;
   movieFileId: number;
@@ -227,9 +227,9 @@ export function summarizeRenamePreview(resource: RenameMovieResource): RenamePre
   };
 }
 
-export { summarizeUnmappedFolder, type UnmappedFolderSummary } from '../arr/shape.js';
+export { summarizeUnmappedFolder } from '../arr/shape.js';
 
-export interface RadarrManualImportCandidateSummary extends ManualImportCandidateSummaryBase {
+interface RadarrManualImportCandidateSummary extends ManualImportCandidateSummaryBase {
   movie?: { id: number; title: string; year?: number };
 }
 

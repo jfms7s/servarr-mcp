@@ -25,7 +25,7 @@ import {
 } from '../arr/shape.js';
 import { truncateOverview } from '../text.js';
 
-export interface SeriesSummary {
+interface SeriesSummary {
   id: number;
   title: string;
   year: number;
@@ -73,7 +73,7 @@ export function summarizeSeries(series: Series, options: SummaryOptions = {}): S
 // summary plus what a caller needs to act on one record, without images,
 // alternateTitles, ratings or mediaInfo, which made up most of the raw payload.
 
-export interface SeriesDetail extends SeriesSummary {
+interface SeriesDetail extends SeriesSummary {
   seasons: Array<{
     seasonNumber: number;
     monitored: boolean;
@@ -100,7 +100,7 @@ export function summarizeSeriesDetail(series: Series): SeriesDetail {
   };
 }
 
-export interface EpisodeSummary {
+interface EpisodeSummary {
   id: number;
   seriesId: number;
   seasonNumber: number;
@@ -128,7 +128,7 @@ export function summarizeEpisode(episode: Episode, options: SummaryOptions = {})
   };
 }
 
-export interface EpisodeDetail extends EpisodeSummary {
+interface EpisodeDetail extends EpisodeSummary {
   episodeFile?: MediaFileRef;
 }
 
@@ -139,7 +139,7 @@ export function summarizeEpisodeDetail(episode: Episode): EpisodeDetail {
   };
 }
 
-export interface QueueSummary extends QueueSummaryBase {
+interface QueueSummary extends QueueSummaryBase {
   seriesId?: number;
   episodeId?: number;
 }
@@ -159,9 +159,9 @@ export function summarizeQueueRecord(record: QueueRecord): QueueSummary {
 // block, and history/blocklist records carry the whole embedded series.
 // Asserting the exact key set is how the tests pin that down.
 
-export { summarizeQualityProfile, type QualityProfileSummary } from '../arr/shape.js';
+export { summarizeQualityProfile } from '../arr/shape.js';
 
-export interface EpisodeFileSummary {
+interface EpisodeFileSummary {
   id: number;
   seriesId: number;
   seasonNumber: number;
@@ -185,7 +185,7 @@ export function summarizeEpisodeFile(file: EpisodeFile): EpisodeFileSummary {
   };
 }
 
-export interface HistorySummary extends HistorySummaryBase {
+interface HistorySummary extends HistorySummaryBase {
   episodeId: number;
   seriesId: number;
 }
@@ -197,7 +197,7 @@ export function summarizeHistoryRecord(record: HistoryRecord): HistorySummary {
   });
 }
 
-export interface BlocklistSummary extends BlocklistSummaryBase {
+interface BlocklistSummary extends BlocklistSummaryBase {
   seriesId: number;
 }
 
@@ -207,7 +207,7 @@ export function summarizeBlocklistRecord(record: BlocklistRecord): BlocklistSumm
 
 // A raw search returned 13 releases as ~64 KB (~5 KB each), and rejections are kept
 // verbatim because they are the exact reasons Sonarr declines a release.
-export interface ReleaseSummary {
+interface ReleaseSummary {
   rank: number;
   guid: string;
   indexerId: number;
@@ -249,7 +249,7 @@ export function summarizeRelease(release: Release, rank: number): ReleaseSummary
   };
 }
 
-export interface RenamePreviewSummary {
+interface RenamePreviewSummary {
   episodeFileId?: number;
   seasonNumber: number;
   episodeNumbers?: number[];
@@ -267,9 +267,9 @@ export function summarizeRenamePreview(resource: RenameEpisodeResource): RenameP
   };
 }
 
-export { summarizeUnmappedFolder, type UnmappedFolderSummary } from '../arr/shape.js';
+export { summarizeUnmappedFolder } from '../arr/shape.js';
 
-export interface SonarrManualImportCandidateSummary extends ManualImportCandidateSummaryBase {
+interface SonarrManualImportCandidateSummary extends ManualImportCandidateSummaryBase {
   series?: { id: number; title: string };
   seasonNumber?: number;
   episodes?: Array<{ id: number; seasonNumber: number; episodeNumber: number; title?: string }>;

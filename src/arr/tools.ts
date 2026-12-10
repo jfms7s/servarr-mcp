@@ -27,7 +27,7 @@ export interface ArrCommonClient {
 }
 
 /** Product wording; the tool names come from the prefix. */
-export interface ArrCommonLabels {
+interface ArrCommonLabels {
   /** "Sonarr" */
   product: string;
   /** "series", "movie" (singular, as in "series organization") */

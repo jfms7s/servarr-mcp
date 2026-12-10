@@ -31,7 +31,7 @@ const bodyParserError: ErrorRequestHandler = (error: unknown, _request, response
   });
 };
 
-export interface HttpHandle {
+interface HttpHandle {
   port: number;
   /** The address actually bound, e.g. `127.0.0.1`, or `::` for `*` on a dual-stack host. */
   address: string;
