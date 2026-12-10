@@ -87,23 +87,10 @@ export function summarizeSearchResponse(response: SearchResponse): SearchRespons
   };
 }
 
-export interface MovieDetailsSummary {
-  id: number;
-  imdbId?: string;
-  title: string;
-  originalTitle?: string;
-  overview?: string;
-  tagline?: string;
-  releaseDate?: string;
-  runtime?: number;
-  status?: string;
-  posterPath?: string;
-  backdropPath?: string;
-  voteAverage?: number;
-  voteCount?: number;
-  genres?: Array<{ id: number; name: string }>;
-  mediaInfo?: MediaInfoSummary;
-}
+export type MovieDetailsSummary = Omit<
+  MovieDetails,
+  'popularity' | 'productionCompanies' | 'mediaInfo'
+> & { mediaInfo?: MediaInfoSummary };
 
 export function summarizeMovieDetails(movie: MovieDetails): MovieDetailsSummary {
   return {
@@ -125,31 +112,9 @@ export function summarizeMovieDetails(movie: MovieDetails): MovieDetailsSummary 
   };
 }
 
-export interface TvDetailsSummary {
-  id: number;
-  name: string;
-  originalName?: string;
-  overview?: string;
-  tagline?: string;
-  firstAirDate?: string;
-  lastAirDate?: string;
-  status?: string;
-  numberOfEpisodes?: number;
-  numberOfSeasons?: number;
-  posterPath?: string;
-  backdropPath?: string;
-  voteAverage?: number;
-  voteCount?: number;
-  genres?: Array<{ id: number; name: string }>;
-  seasons?: Array<{
-    id: number;
-    seasonNumber: number;
-    name: string;
-    episodeCount: number;
-    airDate?: string;
-  }>;
+export type TvDetailsSummary = Omit<TvDetails, 'popularity' | 'networks' | 'mediaInfo'> & {
   mediaInfo?: MediaInfoSummary;
-}
+};
 
 export function summarizeTvDetails(tv: TvDetails): TvDetailsSummary {
   return {
