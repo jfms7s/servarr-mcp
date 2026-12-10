@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { expectHistoryDataDropsUrls } from '../arr/history-data.js';
 import {
   summarizeApplication,
   summarizeDownloadClient,
@@ -76,29 +77,11 @@ describe('summarizeIndexer', () => {
 
 describe('summarizeHistoryRecord', () => {
   it('drops URL keys and credentials from data but keeps the diagnostics', () => {
-    const record = {
+    expectHistoryDataDropsUrls(summarizeHistoryRecord, {
       id: 6,
       indexerId: 2,
       eventType: 'releaseGrabbed',
-      date: '2026-04-22T10:00:00Z',
       successful: true,
-      data: {
-        downloadUrl: 'http://prowlarr:9696/1/download?apikey=SECRET&link=x',
-        indexer: 'X (Prowlarr)',
-        releaseGroup: 'GRP',
-        droppedPath: '/downloads/x',
-      },
-    } as unknown as HistoryRecord;
-
-    const result = summarizeHistoryRecord(record);
-    const text = JSON.stringify(result);
-
-    expect(text).not.toContain('SECRET');
-    expect(Object.keys(result.data ?? {}).some((key) => /url$/i.test(key))).toBe(false);
-    expect(result.data).toMatchObject({
-      indexer: 'X (Prowlarr)',
-      releaseGroup: 'GRP',
-      droppedPath: '/downloads/x',
     });
   });
 
