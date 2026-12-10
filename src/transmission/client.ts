@@ -72,7 +72,8 @@ function rpcError(baseUrl: string, detail: string, status?: number): ArrApiError
 function basicAuthHeader(config: InstanceConfig): Record<string, string> {
   const { username, password } = config;
   if (!username || !password) return {};
-  return { Authorization: `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}` };
+  const encoded = Buffer.from([username, password].join(':')).toString('base64');
+  return { Authorization: `Basic ${encoded}` };
 }
 
 /** Why a fetch threw: cancelled by the MCP client, timed out, or the underlying network error. */
