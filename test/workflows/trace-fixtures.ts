@@ -2,7 +2,7 @@ import { expect, vi, type Mock } from 'vitest';
 import { ArrApiError } from '../../src/http/errors.js';
 import { traceTitle, type TraceClients } from '../../src/workflows/trace.js';
 
-export const NOW = new Date('2026-12-06T12:00:00Z');
+const NOW = new Date('2026-12-06T12:00:00Z');
 export const DUNE = 438631;
 export const ANDOR_TMDB = 83867;
 export const ANDOR_TVDB = 393189;
@@ -78,7 +78,7 @@ export const request = (status: number, overrides: Record<string, unknown> = {})
 export const tvRequest = () =>
   request(2, { type: 'tv', media: { id: 1, tmdbId: ANDOR_TMDB, status: 3 } });
 
-export interface Setup {
+interface Setup {
   movies?: unknown[];
   history?: unknown[];
   queue?: unknown[];
@@ -89,7 +89,7 @@ export interface Setup {
 /** Radarr, Sonarr, Prowlarr and Overseerr mocks; delete a key to leave a product unconfigured. */
 type MockCall = Mock;
 
-export interface MockClients {
+interface MockClients {
   radarr: Record<'listMovies' | 'lookupMovie' | 'getMovieHistory' | 'getQueue', MockCall>;
   sonarr: Record<'listSeries' | 'lookupSeries' | 'getSeriesHistory' | 'getQueue', MockCall>;
   prowlarr: Record<'getIndexerStatus', MockCall>;
@@ -135,7 +135,7 @@ export function clientsFor(setup: Setup = {}): MockClients {
 
 export const trace = (clients: TraceClients, input: Parameters<typeof traceTitle>[1]) =>
   traceTitle(clients, input, { now: NOW });
-export type TraceOutcome = Awaited<ReturnType<typeof traceTitle>>;
+type TraceOutcome = Awaited<ReturnType<typeof traceTitle>>;
 export const stage = (result: TraceOutcome, name: string) =>
   result.stages.find((s) => s.stage === name);
 

@@ -15,16 +15,7 @@ import type {
   Target,
 } from './trace/types.js';
 
-export type {
-  TraceCandidate,
-  TraceClients,
-  TraceInput,
-  TraceMediaType,
-  TraceOptions,
-  TraceResult,
-  TraceStage,
-  TraceStageName,
-} from './trace/types.js';
+export type { TraceClients } from './trace/types.js';
 
 /**
  * Walks one movie or series from its Overseerr request to the arr record, its history and
