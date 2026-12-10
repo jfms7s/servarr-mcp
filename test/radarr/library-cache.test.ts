@@ -5,6 +5,7 @@ import { createRadarrClient, type RadarrClient } from '../../src/radarr/client.j
 import { createRadarrTools } from '../../src/radarr/tools.js';
 import type { Movie } from '../../src/radarr/types.js';
 import { useMswServer } from '../helpers/msw.js';
+import { findTool } from '../helpers/tools.js';
 
 const server = useMswServer();
 
@@ -44,11 +45,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-function tool(name: string) {
-  const found = createRadarrTools(client).find((t) => t.name === name);
-  if (!found) throw new Error(`no tool named ${name}`);
-  return found;
-}
+const tool = (name: string) => findTool(createRadarrTools(client), name);
 
 describe('Radarr library cache', () => {
   it('serves two radarr_list_movies pages within the ttl from one GET /movie', async () => {

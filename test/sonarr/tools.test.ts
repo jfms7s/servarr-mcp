@@ -2,16 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { SonarrClient } from '../../src/sonarr/client.js';
 import { createSonarrTools } from '../../src/sonarr/tools.js';
+import { toolLookup } from '../helpers/tools.js';
 
-function toolsFor(overrides: Partial<SonarrClient>) {
-  const client = overrides as SonarrClient;
-  const tools = createSonarrTools(client);
-  return (name: string) => {
-    const tool = tools.find((t) => t.name === name);
-    if (!tool) throw new Error(`no tool named ${name}`);
-    return tool;
-  };
-}
+const toolsFor = (overrides: Partial<SonarrClient>) =>
+  toolLookup(createSonarrTools(overrides as SonarrClient));
 
 const anime = {
   year: 2013,

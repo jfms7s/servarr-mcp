@@ -5,6 +5,7 @@ import { createSonarrClient, type SonarrClient } from '../../src/sonarr/client.j
 import { createSonarrTools } from '../../src/sonarr/tools.js';
 import type { Series } from '../../src/sonarr/types.js';
 import { useMswServer } from '../helpers/msw.js';
+import { findTool } from '../helpers/tools.js';
 
 const server = useMswServer();
 
@@ -41,11 +42,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-function tool(name: string) {
-  const found = createSonarrTools(client).find((t) => t.name === name);
-  if (!found) throw new Error(`no tool named ${name}`);
-  return found;
-}
+const tool = (name: string) => findTool(createSonarrTools(client), name);
 
 describe('Sonarr library cache', () => {
   it('serves two sonarr_list_series pages and sonarr_find_duplicate_series from one GET /series', async () => {

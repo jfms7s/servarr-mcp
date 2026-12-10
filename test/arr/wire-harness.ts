@@ -4,6 +4,7 @@ import { createRadarrTools } from '../../src/radarr/tools.js';
 import { createSonarrClient } from '../../src/sonarr/client.js';
 import { createSonarrTools } from '../../src/sonarr/tools.js';
 import { recordWire, useMswServer } from '../helpers/msw.js';
+import { findTool } from '../helpers/tools.js';
 
 export type ArrProduct = 'sonarr' | 'radarr';
 
@@ -33,8 +34,7 @@ export function useArrWire() {
 
   /** Calls a tool the way the MCP server does: arguments validated against its input schema first. */
   function call(product: ArrProduct, name: string, args: Record<string, unknown>) {
-    const tool = tools[product].find((t) => t.name === name);
-    if (!tool) throw new Error(`no tool named ${name}`);
+    const tool = findTool(tools[product], name);
     return tool.handler(z.object(tool.inputSchema).parse(args));
   }
 

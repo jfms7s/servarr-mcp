@@ -1,14 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { SonarrClient } from '../../src/sonarr/client.js';
 import { createSonarrTools } from '../../src/sonarr/tools.js';
+import { findTool } from '../helpers/tools.js';
 
 // Characterises sonarr_list_series filtering and the sonarr_search_releases mode validation.
 
-function toolFor(name: string, overrides: Partial<SonarrClient>) {
-  const tool = createSonarrTools(overrides as SonarrClient).find((t) => t.name === name);
-  if (!tool) throw new Error(`no tool named ${name}`);
-  return tool;
-}
+const toolFor = (name: string, overrides: Partial<SonarrClient>) =>
+  findTool(createSonarrTools(overrides as SonarrClient), name);
 
 const row = (id: number, extra: Record<string, unknown>) => ({
   id,
