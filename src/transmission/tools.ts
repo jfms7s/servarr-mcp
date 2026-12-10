@@ -10,7 +10,7 @@ import {
   summarizeTorrent,
   summarizeTorrentDetail,
 } from './shape.js';
-import type { TorrentAction } from './types.js';
+import type { TorrentAction, TransmissionTorrent } from './types.js';
 
 /** Transmission's hashString: SHA-1 (40 hex) or, for a v2-only torrent, SHA-256 (64). */
 const hash = z
@@ -22,6 +22,29 @@ const hash = z
 
 const ACTIONS = ['start', 'start_now', 'stop', 'verify', 'reannounce'] as const;
 const MAX_HASHES = 50;
+
+interface ListFilters {
+  nameContains?: string;
+  stalled?: boolean;
+  errored?: boolean;
+  seeding?: boolean;
+  ratioAbove?: number;
+}
+
+/** Each filter applies only when the caller set it; set filters combine with AND. */
+const LIST_FILTERS: Array<(torrent: TransmissionTorrent, filters: ListFilters) => boolean> = [
+  (torrent, { nameContains }) =>
+    nameContains === undefined ||
+    (torrent.name ?? '').toLowerCase().includes(nameContains.toLowerCase()),
+  (torrent, { stalled }) => stalled === undefined || isStalled(torrent) === stalled,
+  (torrent, { errored }) => errored === undefined || ((torrent.error ?? 0) !== 0) === errored,
+  (torrent, { seeding }) => seeding === undefined || isSeeding(torrent) === seeding,
+  (torrent, { ratioAbove }) => ratioAbove === undefined || ratioValue(torrent) > ratioAbove,
+];
+
+function matchesFilters(torrent: TransmissionTorrent, filters: ListFilters): boolean {
+  return LIST_FILTERS.every((matches) => matches(torrent, filters));
+}
 
 export function createTransmissionTools(client: TransmissionClient): ToolDefinition[] {
   async function findOne(raw: string) {
@@ -66,15 +89,7 @@ export function createTransmissionTools(client: TransmissionClient): ToolDefinit
           LIST_FIELDS,
           args.hash ? [normalizeHash(args.hash)] : undefined,
         );
-        const needle = args.nameContains?.toLowerCase();
-        const matched = torrents.filter(
-          (torrent) =>
-            (needle === undefined || (torrent.name ?? '').toLowerCase().includes(needle)) &&
-            (args.stalled === undefined || isStalled(torrent) === args.stalled) &&
-            (args.errored === undefined || ((torrent.error ?? 0) !== 0) === args.errored) &&
-            (args.seeding === undefined || isSeeding(torrent) === args.seeding) &&
-            (args.ratioAbove === undefined || ratioValue(torrent) > args.ratioAbove),
-        );
+        const matched = torrents.filter((torrent) => matchesFilters(torrent, args));
         const { rows, ...window } = pageOf(matched.map(summarizeTorrent), args);
         return { ...window, torrents: rows };
       },

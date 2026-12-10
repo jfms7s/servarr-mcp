@@ -58,6 +58,63 @@ export interface TransmissionClient {
   removeTorrents(hashes: readonly string[], deleteLocalData: boolean): Promise<void>;
 }
 
+function rpcError(baseUrl: string, detail: string, status?: number): ArrApiError {
+  return new ArrApiError({
+    product: PRODUCT,
+    baseUrl: status === undefined ? baseUrl : undefined,
+    method: 'POST',
+    path: RPC_PATH,
+    status,
+    detail,
+  });
+}
+
+function basicAuthHeader(config: InstanceConfig): Record<string, string> {
+  const { username, password } = config;
+  if (!username || !password) return {};
+  return { Authorization: `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}` };
+}
+
+/** Why a fetch threw: cancelled by the MCP client, timed out, or the underlying network error. */
+function fetchFailureDetail(
+  cause: unknown,
+  timeout: AbortSignal,
+  cancelled: AbortSignal | undefined,
+): string {
+  if (cancelled?.aborted && !timeout.aborted) return 'request cancelled by the client';
+  if (timeout.aborted) return `no response within ${DEFAULT_TIMEOUT_MS / 1000} s`;
+  const inner = cause instanceof Error && cause.cause instanceof Error ? cause.cause : cause;
+  return inner instanceof Error ? inner.message : String(inner);
+}
+
+function discardBody(response: Response): void {
+  void response.body?.cancel().catch(() => undefined);
+}
+
+/** Reads the JSON-RPC envelope of a 2xx response and returns its `arguments`. */
+async function readResult<T>(
+  response: Response,
+  method: string,
+  fail: (detail: string, status?: number) => ArrApiError,
+): Promise<T | undefined> {
+  let text: string;
+  try {
+    text = await response.text();
+  } catch {
+    throw fail('the response body could not be read (timed out or cancelled)', response.status);
+  }
+  let parsed: TransmissionResponse<T>;
+  try {
+    parsed = JSON.parse(text) as TransmissionResponse<T>;
+  } catch {
+    throw fail('response was not valid JSON', response.status);
+  }
+  if (parsed.result !== 'success') {
+    throw fail(`${method} failed: ${String(parsed.result).slice(0, 200)}`, response.status);
+  }
+  return parsed.arguments;
+}
+
 /**
  * A Transmission JSON-RPC client. The daemon answers the first call with 409 and a
  * `X-Transmission-Session-Id` to echo; the client keeps it and retries once. A second 409 is an
@@ -65,19 +122,27 @@ export interface TransmissionClient {
  * never into a message.
  */
 export function createTransmissionClient(config: InstanceConfig): TransmissionClient {
-  const { baseUrl, username, password } = config;
+  const { baseUrl } = config;
   const credentialedBaseUrl = hasUserinfo(baseUrl);
+  const authHeader = basicAuthHeader(config);
   let sessionId: string | undefined;
 
-  const fail = (detail: string, status?: number) =>
-    new ArrApiError({
-      product: PRODUCT,
-      baseUrl: status === undefined ? baseUrl : undefined,
-      method: 'POST',
-      path: RPC_PATH,
-      status,
-      detail,
-    });
+  const fail = (detail: string, status?: number) => rpcError(baseUrl, detail, status);
+
+  /** Keeps the session id of a 409 and says whether the call may be sent again. */
+  function adoptSessionId(response: Response, allowRetry: boolean): void {
+    const fresh = response.headers.get(SESSION_HEADER);
+    discardBody(response);
+    if (!allowRetry || !fresh) {
+      throw fail(
+        fresh
+          ? 'the session id was rejected again after one retry'
+          : `the 409 carried no ${SESSION_HEADER} header`,
+        409,
+      );
+    }
+    sessionId = fresh;
+  }
 
   async function post(
     method: string,
@@ -90,11 +155,9 @@ export function createTransmissionClient(config: InstanceConfig): TransmissionCl
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       Accept: 'application/json',
+      ...(sessionId && { [SESSION_HEADER]: sessionId }),
+      ...authHeader,
     };
-    if (sessionId) headers[SESSION_HEADER] = sessionId;
-    if (username && password) {
-      headers.Authorization = `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`;
-    }
     let response: Response;
     try {
       response = await fetch(`${baseUrl}${RPC_PATH}`, {
@@ -104,26 +167,11 @@ export function createTransmissionClient(config: InstanceConfig): TransmissionCl
         signal,
       });
     } catch (cause) {
-      if (cancelled?.aborted && !timeout.aborted) throw fail('request cancelled by the client');
-      if (timeout.aborted) throw fail(`no response within ${DEFAULT_TIMEOUT_MS / 1000} s`);
-      const inner = cause instanceof Error && cause.cause instanceof Error ? cause.cause : cause;
-      throw fail(inner instanceof Error ? inner.message : String(inner));
+      throw fail(fetchFailureDetail(cause, timeout, cancelled));
     }
-    if (response.status === 409) {
-      const fresh = response.headers.get(SESSION_HEADER);
-      void response.body?.cancel().catch(() => undefined);
-      if (!allowRetry || !fresh) {
-        throw fail(
-          fresh
-            ? 'the session id was rejected again after one retry'
-            : `the 409 carried no ${SESSION_HEADER} header`,
-          409,
-        );
-      }
-      sessionId = fresh;
-      return post(method, args, false);
-    }
-    return response;
+    if (response.status !== 409) return response;
+    adoptSessionId(response, allowRetry);
+    return post(method, args, false);
   }
 
   async function call<T>(method: string, args: Record<string, unknown>): Promise<T | undefined> {
@@ -134,29 +182,14 @@ export function createTransmissionClient(config: InstanceConfig): TransmissionCl
     }
     const response = await post(method, args, true);
     if (response.status === 401) {
-      void response.body?.cancel().catch(() => undefined);
+      discardBody(response);
       throw fail('Transmission rejected the credentials (set TRANSMISSION_USERNAME/PASSWORD)', 401);
     }
     if (!response.ok) {
-      void response.body?.cancel().catch(() => undefined);
+      discardBody(response);
       throw fail(`unexpected HTTP status for ${method}`, response.status);
     }
-    let text: string;
-    try {
-      text = await response.text();
-    } catch {
-      throw fail('the response body could not be read (timed out or cancelled)', response.status);
-    }
-    let parsed: TransmissionResponse<T>;
-    try {
-      parsed = JSON.parse(text) as TransmissionResponse<T>;
-    } catch {
-      throw fail('response was not valid JSON', response.status);
-    }
-    if (parsed.result !== 'success') {
-      throw fail(`${method} failed: ${String(parsed.result).slice(0, 200)}`, response.status);
-    }
-    return parsed.arguments;
+    return readResult<T>(response, method, fail);
   }
 
   return {
