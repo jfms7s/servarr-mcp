@@ -499,6 +499,43 @@ describe('createOverseerrTools', () => {
     });
   });
 
+  it('forwards every optional field it is given, and leaves out the ones it is not', async () => {
+    const updateRequest = vi.fn().mockResolvedValue(request);
+    const get = toolsFor({ updateRequest });
+    await get('overseerr_update_request').handler({
+      requestId: 4,
+      mediaType: 'tv',
+      rootFolder: '/tv',
+      profileId: 3,
+      serverId: 2,
+      is4k: false,
+      seasons: [1],
+      languageProfileId: 5,
+      userId: 9,
+    });
+    expect(updateRequest).toHaveBeenCalledWith(4, {
+      mediaType: 'tv',
+      rootFolder: '/tv',
+      profileId: 3,
+      serverId: 2,
+      is4k: false,
+      seasons: [1],
+      languageProfileId: 5,
+      userId: 9,
+    });
+    const sent = updateRequest.mock.calls[0]?.[1] as Record<string, unknown>;
+    expect(Object.keys(sent)).toEqual([
+      'mediaType',
+      'rootFolder',
+      'profileId',
+      'serverId',
+      'is4k',
+      'seasons',
+      'languageProfileId',
+      'userId',
+    ]);
+  });
+
   it.each([undefined, []])(
     'rejects a tv update with seasons %j before calling Overseerr',
     async (seasons) => {
