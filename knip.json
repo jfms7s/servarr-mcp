@@ -1,0 +1,3 @@
+{
+  "entry": ["src/index.ts", "scripts/smoke.mjs", "scripts/fixtures/generate.mjs"]
+}
