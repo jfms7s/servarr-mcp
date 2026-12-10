@@ -22,6 +22,13 @@ export const listWindow = {
   offset: z.number().int().min(0).optional().describe('Skip this many results (default 0)'),
 };
 
+/** The inputs of both calendar tools: an optional date range, then the client-side window. */
+export const calendarWindow = {
+  start: z.string().optional().describe('ISO date, inclusive'),
+  end: z.string().optional().describe('ISO date, exclusive'),
+  ...listWindow,
+};
+
 export function pageOf<T>(
   rows: T[],
   { offset = 0, limit = DEFAULT_LIST_LIMIT }: { offset?: number; limit?: number },

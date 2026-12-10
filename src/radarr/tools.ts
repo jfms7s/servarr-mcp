@@ -16,7 +16,7 @@ import {
   trackMoveCommand,
 } from '../arr/bulk.js';
 import { CACHED_LIBRARY_NOTE, refreshInput } from '../arr/library.js';
-import { listWindow, page, pageOf } from '../arr/paging.js';
+import { calendarWindow, page, pageOf } from '../arr/paging.js';
 import { isWithinRoot, rootFolderOf, relocatePath } from '../arr/paths.js';
 import { findDuplicates } from '../arr/duplicates.js';
 import { createImportFolderTool, createManualImportTool } from '../arr/import-tools.js';
@@ -53,6 +53,22 @@ const COMMAND_NAMES = [
 
 /** What Radarr queues for a file-moving edit: BulkMoveMovie from the editor, MoveMovie from PUT /movie. */
 const RADARR_MOVE_COMMANDS = ['BulkMoveMovie', 'MoveMovie'];
+
+const qualityProfileIdField = z
+  .number()
+  .int()
+  .optional()
+  .describe('From radarr_list_options (qualityProfiles)');
+
+const minimumAvailabilityField = z
+  .enum(['tba', 'announced', 'inCinemas', 'released'])
+  .optional()
+  .describe('When Radarr may start searching');
+
+const tagsField = z
+  .array(z.number().int())
+  .optional()
+  .describe('Tag ids from radarr_list_options (tags)');
 
 export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
   return [
@@ -190,10 +206,7 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
           .optional()
           .describe('When Radarr may start searching (default released)'),
         searchForMovie: z.boolean().optional().describe('Search immediately (default false)'),
-        tags: z
-          .array(z.number().int())
-          .optional()
-          .describe('Tag ids from radarr_list_options (tags)'),
+        tags: tagsField,
       },
       handler: async (args) => {
         const added = await client.addMovie({
@@ -224,15 +237,8 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
       inputSchema: {
         movieId: z.number().int().describe('Radarr movie id'),
         monitored: z.boolean().optional().describe('Monitor the movie'),
-        qualityProfileId: z
-          .number()
-          .int()
-          .optional()
-          .describe('From radarr_list_options (qualityProfiles)'),
-        minimumAvailability: z
-          .enum(['tba', 'announced', 'inCinemas', 'released'])
-          .optional()
-          .describe('When Radarr may start searching'),
+        qualityProfileId: qualityProfileIdField,
+        minimumAvailability: minimumAvailabilityField,
         rootFolderPath: z
           .string()
           .optional()
@@ -243,10 +249,7 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
           .describe(
             'Required with rootFolderPath: true moves the files, false repoints the record only',
           ),
-        tags: z
-          .array(z.number().int())
-          .optional()
-          .describe('Tag ids from radarr_list_options (tags)'),
+        tags: tagsField,
       },
       handler: async ({
         movieId,
@@ -302,15 +305,8 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
       inputSchema: {
         movieIds: z.array(z.number().int()).min(1).describe('Radarr movie ids to edit (minimum 1)'),
         monitored: z.boolean().optional().describe('Set monitored state'),
-        qualityProfileId: z
-          .number()
-          .int()
-          .optional()
-          .describe('From radarr_list_options (qualityProfiles)'),
-        minimumAvailability: z
-          .enum(['tba', 'announced', 'inCinemas', 'released'])
-          .optional()
-          .describe('When Radarr may start searching'),
+        qualityProfileId: qualityProfileIdField,
+        minimumAvailability: minimumAvailabilityField,
         rootFolderPath: z.string().optional().describe('New root folder path'),
         moveFiles: z
           .boolean()
@@ -318,10 +314,7 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
           .describe(
             'Required with rootFolderPath: true moves the files, false repoints the records only',
           ),
-        tags: z
-          .array(z.number().int())
-          .optional()
-          .describe('Tag ids from radarr_list_options (tags)'),
+        tags: tagsField,
         applyTags: z
           .enum(['add', 'remove', 'replace'])
           .optional()
@@ -459,11 +452,7 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
         'window; if they are omitted Radarr chooses its own short range around today. ' +
         'Use this to see upcoming releases. Results are returned as { totalMatched, offset, limit, movies }; ' +
         'default limit is 100 (pass limit and offset for other ranges). Rows omit the plot overview.',
-      inputSchema: {
-        start: z.string().optional().describe('ISO date, inclusive'),
-        end: z.string().optional().describe('ISO date, exclusive'),
-        ...listWindow,
-      },
+      inputSchema: calendarWindow,
       handler: async ({ start, end, limit, offset }) => {
         const { rows, ...window } = pageOf(await client.getCalendar({ start, end }), {
           limit,

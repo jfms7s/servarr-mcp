@@ -16,7 +16,7 @@ import {
   trackMoveCommand,
 } from '../arr/bulk.js';
 import { CACHED_LIBRARY_NOTE, refreshInput } from '../arr/library.js';
-import { listWindow, page, pageOf } from '../arr/paging.js';
+import { calendarWindow, listWindow, page, pageOf } from '../arr/paging.js';
 import { isWithinRoot, relocatePath } from '../arr/paths.js';
 import { findDuplicates } from '../arr/duplicates.js';
 import { createImportFolderTool, createManualImportTool } from '../arr/import-tools.js';
@@ -26,7 +26,7 @@ import { capPreviews, rankAndFilterReleases } from '../arr/releases.js';
 import { createArrCommonTools, createUnmappedFoldersTool } from '../arr/tools.js';
 import { defineTool, type ToolDefinition } from '../mcp/types.js';
 import type { SonarrClient } from './client.js';
-import type { SeriesBulkEditPayload, SonarrManualImportFile } from './types.js';
+import type { Series, SeriesBulkEditPayload, SonarrManualImportFile } from './types.js';
 import {
   summarizeBlocklistRecord,
   summarizeEpisode,
@@ -55,6 +55,71 @@ const COMMAND_NAMES = [
 
 /** What Sonarr queues for a file-moving edit: BulkMoveSeries from the editor, MoveSeries from PUT /series. */
 const SONARR_MOVE_COMMANDS = ['BulkMoveSeries', 'MoveSeries'];
+
+interface SeriesFilters {
+  rootFolder?: string;
+  monitored?: boolean;
+  genre?: string;
+  titleContains?: string;
+  seriesType?: string;
+}
+
+/** A predicate for the filters that were given, checked in a fixed order; none given matches all. */
+function seriesMatcher(filters: SeriesFilters): (series: Series) => boolean {
+  const { rootFolder, monitored, genre, titleContains, seriesType } = filters;
+  const genreLower = genre?.toLowerCase();
+  const titleLower = titleContains?.toLowerCase();
+  const checks: ((series: Series) => boolean)[] = [];
+  if (rootFolder !== undefined)
+    checks.push((s) => isWithinRoot(s.path ?? s.rootFolderPath, rootFolder));
+  if (monitored !== undefined) checks.push((s) => s.monitored === monitored);
+  if (genreLower !== undefined)
+    checks.push((s) => !!s.genres?.some((g) => g.toLowerCase().includes(genreLower)));
+  if (titleLower !== undefined) checks.push((s) => s.title.toLowerCase().includes(titleLower));
+  if (seriesType !== undefined) checks.push((s) => s.seriesType === seriesType);
+  return (series) => checks.every((check) => check(series));
+}
+
+/** What sonarr_delete_series shows instead of deleting files that were not confirmed. */
+function wouldDeleteSeries(series: Series) {
+  return {
+    wouldDelete: {
+      title: series.title,
+      year: series.year,
+      path: series.path,
+      episodeFileCount: series.statistics?.episodeFileCount ?? 0,
+      sizeOnDisk: series.statistics?.sizeOnDisk ?? 0,
+      monitored: series.monitored,
+    },
+    confirmRequired: true,
+  };
+}
+
+interface ReleaseSearchIds {
+  episodeId?: number;
+  seriesId?: number;
+  seasonNumber?: number;
+}
+
+/** The interactive-search target: episodeId alone, or seriesId + seasonNumber together. */
+function releaseSearchTarget({ episodeId, seriesId, seasonNumber }: ReleaseSearchIds) {
+  const hasEpisodeId = episodeId !== undefined;
+  const hasSeriesId = seriesId !== undefined;
+  const hasSeasonNumber = seasonNumber !== undefined;
+  const hasSeasonPackField = hasSeriesId || hasSeasonNumber;
+
+  if (!hasEpisodeId && !hasSeasonPackField) {
+    throw new Error('Must provide either episodeId alone OR seriesId + seasonNumber together');
+  }
+  if (hasEpisodeId && hasSeasonPackField) {
+    throw new Error('Cannot mix episodeId with seriesId/seasonNumber; use one mode only');
+  }
+  if (hasEpisodeId) return { episodeId };
+  if (!hasSeriesId || !hasSeasonNumber) {
+    throw new Error('seriesId and seasonNumber must be provided together');
+  }
+  return { seriesId, seasonNumber };
+}
 
 export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
   return [
@@ -115,22 +180,9 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
       }) => {
         const allSeries = await client.listSeries({ refresh });
 
-        // Apply filters client-side
-        const genreLower = genre?.toLowerCase();
-        const titleLower = titleContains?.toLowerCase();
-        const filtered = allSeries.filter((s) => {
-          if (rootFolder !== undefined && !isWithinRoot(s.path ?? s.rootFolderPath, rootFolder))
-            return false;
-          if (monitored !== undefined && s.monitored !== monitored) return false;
-          if (
-            genreLower !== undefined &&
-            !s.genres?.some((g) => g.toLowerCase().includes(genreLower))
-          )
-            return false;
-          if (titleLower !== undefined && !s.title.toLowerCase().includes(titleLower)) return false;
-          if (seriesType !== undefined && s.seriesType !== seriesType) return false;
-          return true;
-        });
+        const filtered = allSeries.filter(
+          seriesMatcher({ rootFolder, monitored, genre, titleContains, seriesType }),
+        );
 
         const totalMatched = filtered.length;
         const series = filtered
@@ -233,18 +285,7 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
       handler: async ({ seriesId, deleteFiles, confirmDeleteFiles, addImportListExclusion }) => {
         // Guard against destructive operations without confirmation
         if (deleteFiles && !confirmDeleteFiles) {
-          const series = await client.getSeries(seriesId);
-          return {
-            wouldDelete: {
-              title: series.title,
-              year: series.year,
-              path: series.path,
-              episodeFileCount: series.statistics?.episodeFileCount ?? 0,
-              sizeOnDisk: series.statistics?.sizeOnDisk ?? 0,
-              monitored: series.monitored,
-            },
-            confirmRequired: true,
-          };
+          return wouldDeleteSeries(await client.getSeries(seriesId));
         }
 
         await client.deleteSeries(seriesId, {
@@ -292,11 +333,7 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
         'window; if they are omitted Sonarr chooses its own short range around today. ' +
         'Results are returned as { totalMatched, offset, limit, episodes }; default limit is 100 ' +
         '(pass limit and offset for other ranges). Rows omit the plot overview.',
-      inputSchema: {
-        start: z.string().optional().describe('ISO date, inclusive'),
-        end: z.string().optional().describe('ISO date, exclusive'),
-        ...listWindow,
-      },
+      inputSchema: calendarWindow,
       handler: async ({ start, end, limit, offset }) => {
         const calendar = await client.getCalendar({ start, end, includeSeries: true });
         const { rows, ...window } = pageOf(calendar, { limit, offset });
@@ -601,29 +638,7 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
           .describe('Maximum results to return (default 20)'),
       },
       handler: async (args) => {
-        // Validation: exactly one mode - episodeId alone OR seriesId + seasonNumber together
-        const hasEpisodeId = args.episodeId !== undefined;
-        const hasSeriesId = args.seriesId !== undefined;
-        const hasSeasonNumber = args.seasonNumber !== undefined;
-
-        if (!hasEpisodeId && !hasSeriesId && !hasSeasonNumber) {
-          throw new Error(
-            'Must provide either episodeId alone OR seriesId + seasonNumber together',
-          );
-        }
-
-        if (hasEpisodeId && (hasSeriesId || hasSeasonNumber)) {
-          throw new Error('Cannot mix episodeId with seriesId/seasonNumber; use one mode only');
-        }
-
-        if ((hasSeriesId && !hasSeasonNumber) || (hasSeasonNumber && !hasSeriesId)) {
-          throw new Error('seriesId and seasonNumber must be provided together');
-        }
-
-        // Call client with the appropriate parameters
-        const searchParams = hasEpisodeId
-          ? { episodeId: args.episodeId }
-          : { seriesId: args.seriesId, seasonNumber: args.seasonNumber };
+        const searchParams = releaseSearchTarget(args);
         return rankAndFilterReleases(
           await client.searchReleases(searchParams),
           summarizeRelease,
