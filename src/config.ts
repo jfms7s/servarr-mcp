@@ -7,14 +7,14 @@ export interface InstanceConfig {
   password?: string;
 }
 
-export type TransportMode = 'stdio' | 'http';
+type TransportMode = 'stdio' | 'http';
 
 /**
  * The products this server knows, in registration order (which is also tool order in
  * tools/list). Adding a product is one entry here plus its factory in src/products.ts.
  * Kept free of product imports: the product modules import InstanceConfig from here.
  */
-export interface ProductSettings {
+interface ProductSettings {
   readonly id: string;
   readonly label: string;
   /** Read first: `<envPrefix>_URL` / `<envPrefix>_API_KEY`. */
@@ -49,7 +49,7 @@ export const PRODUCT_SETTINGS = [
 export type ProductId = (typeof PRODUCT_SETTINGS)[number]['id'];
 
 /** One optional instance per product, e.g. config.sonarr. */
-export type ProductInstances = { [Id in ProductId]?: InstanceConfig };
+type ProductInstances = { [Id in ProductId]?: InstanceConfig };
 
 interface BaseConfig extends ProductInstances {
   port: number;

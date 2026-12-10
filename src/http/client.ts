@@ -23,7 +23,7 @@ export interface ArrHttpClient {
   del<T>(path: string, query?: QueryParams, options?: RequestOptions): Promise<T>;
 }
 
-export interface ArrClientOptions {
+interface ArrClientOptions {
   product: string;
   baseUrl: string;
   apiKey: string;

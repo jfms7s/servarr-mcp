@@ -14,7 +14,7 @@ import type {
 } from './types.js';
 import { truncateOverview } from '../text.js';
 
-export interface MediaInfoSummary {
+interface MediaInfoSummary {
   id: number;
   tmdbId?: number;
   tvdbId?: number;
@@ -34,7 +34,7 @@ export function summarizeMediaInfo(media: MediaInfo): MediaInfoSummary {
   };
 }
 
-export interface SearchResultSummary {
+interface SearchResultSummary {
   id: number;
   mediaType: string;
   title?: string;
@@ -64,7 +64,7 @@ export function summarizeSearchResult(result: SearchResult): SearchResultSummary
   };
 }
 
-export interface SearchResponseSummary {
+interface SearchResponseSummary {
   page: number;
   totalPages: number;
   totalResults: number;
@@ -82,7 +82,7 @@ export function summarizeSearchResponse(response: SearchResponse): SearchRespons
 }
 
 /** The fields summarizeMovieDetails emits, named so a new API field doesn't join silently. */
-export type MovieDetailsSummary = Pick<
+type MovieDetailsSummary = Pick<
   MovieDetails,
   | 'id'
   | 'imdbId'
@@ -121,7 +121,7 @@ export function summarizeMovieDetails(movie: MovieDetails): MovieDetailsSummary 
 }
 
 /** The fields summarizeTvDetails emits, named so a new API field doesn't join silently. */
-export type TvDetailsSummary = Pick<
+type TvDetailsSummary = Pick<
   TvDetails,
   | 'id'
   | 'name'
@@ -163,7 +163,7 @@ export function summarizeTvDetails(tv: TvDetails): TvDetailsSummary {
   };
 }
 
-export interface MediaRequestSummary {
+interface MediaRequestSummary {
   id: number;
   status: number;
   media?: MediaInfoSummary;
@@ -195,7 +195,7 @@ export function summarizeMediaRequest(request: MediaRequest): MediaRequestSummar
   };
 }
 
-export interface UserSummary {
+interface UserSummary {
   id: number;
   username?: string;
   displayName?: string;
@@ -215,7 +215,7 @@ export function summarizeUser(user: OverseerrUser): UserSummary {
   };
 }
 
-export interface PersonDetailsSummary {
+interface PersonDetailsSummary {
   id: number;
   name: string;
   biography?: string;
@@ -267,7 +267,7 @@ export function summarizeCreditRole(credit: CreditRole): CreditRoleSummary {
   };
 }
 
-export interface RadarrServerSummary {
+interface RadarrServerSummary {
   id: number;
   name: string;
   activeDirectory: string;

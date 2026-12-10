@@ -25,7 +25,7 @@ export function toGb(bytes: number): number {
   return Math.round((bytes / 1024 ** 3) * 100) / 100;
 }
 
-export interface QualityProfileSummary {
+interface QualityProfileSummary {
   id: number;
   name: string;
   upgradeAllowed: boolean;
@@ -41,7 +41,7 @@ export function summarizeQualityProfile(profile: QualityProfile): QualityProfile
   };
 }
 
-export interface RootFolderSummary {
+interface RootFolderSummary {
   id: number;
   path: string;
   accessible: boolean;
@@ -82,7 +82,7 @@ export function summarizeMediaFileRef(file: {
   };
 }
 
-export interface UnmappedFolderSummary {
+interface UnmappedFolderSummary {
   rootFolderId: number;
   rootFolderPath: string;
   folderName?: string;
@@ -104,7 +104,7 @@ export function summarizeUnmappedFolder(
   };
 }
 
-export interface SystemStatusSummary {
+interface SystemStatusSummary {
   appName: string;
   version: string;
   branch?: string;
@@ -127,7 +127,7 @@ export function summarizeSystemStatus(status: SystemStatus): SystemStatusSummary
   };
 }
 
-export interface HealthCheckSummary {
+interface HealthCheckSummary {
   source: string;
   type: string;
   message: string;
@@ -138,7 +138,7 @@ export function summarizeHealthCheck(check: HealthCheck): HealthCheckSummary {
   return { source: check.source, type: check.type, message: check.message, wikiUrl: check.wikiUrl };
 }
 
-export interface DiskSpaceSummary {
+interface DiskSpaceSummary {
   path: string;
   label: string;
   freeSpace: number;

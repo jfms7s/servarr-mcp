@@ -1,10 +1,10 @@
-export interface ReleaseFilters {
+interface ReleaseFilters {
   titleContains?: string;
   approvedOnly?: boolean;
   limit?: number;
 }
 
-export interface RankedReleases<Summary> {
+interface RankedReleases<Summary> {
   total: number;
   matched: number;
   returned: number;
@@ -12,7 +12,7 @@ export interface RankedReleases<Summary> {
 }
 
 /** The release search tools' default page size. */
-export const DEFAULT_RELEASE_LIMIT = 20;
+const DEFAULT_RELEASE_LIMIT = 20;
 
 /**
  * Summarises releases with their rank in upstream's preference order, then filters by title

@@ -45,7 +45,7 @@ interface CommandSummary {
   name: string;
 }
 
-export interface TrackedMove<T> {
+interface TrackedMove<T> {
   result: T;
   /** The background move command to poll with *_get_command, or null when none was found. */
   moveCommandId: number | null;

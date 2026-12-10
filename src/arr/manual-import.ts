@@ -140,7 +140,7 @@ export function importFolderConfirmInput() {
 }
 
 /** The note on the <prefix>_import_folder preview. */
-export function importFolderNote(prefix: string): string {
+function importFolderNote(prefix: string): string {
   return (
     'Nothing imported. confirm=true runs the scan. ' +
     'This tool sends no download-client id, so treat Auto as Move. Move takes the files out of the ' +

@@ -40,7 +40,7 @@ const FACTORIES: Record<ProductId, Factory> = {
     createTransmissionTools((clients.transmission = createTransmissionClient(instance))),
 };
 
-export interface Product {
+interface Product {
   id: ProductId;
   label: string;
   envPrefix: string;

@@ -1,6 +1,6 @@
 import { normalizeTitle } from './paths.js';
 
-export interface DuplicateKeys<Item> {
+interface DuplicateKeys<Item> {
   /** The upstream metadata id (tvdbId, tmdbId): two records with the same one are exact duplicates. */
   idOf: (item: Item) => number;
   title: (item: Item) => string;
@@ -9,7 +9,7 @@ export interface DuplicateKeys<Item> {
   rootOf: (item: Item) => string | undefined;
 }
 
-export interface DuplicateGroups<Item> {
+interface DuplicateGroups<Item> {
   /** Records sharing one metadata id, keyed by it, in first-seen order. */
   exact: Array<{ id: number; items: Item[] }>;
   /**

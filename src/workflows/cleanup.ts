@@ -8,8 +8,8 @@ import type { Loose, TautulliMediaItem } from '../tautulli/types.js';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const GIB = 1024 ** 3;
 
-export type CleanupMediaType = 'movie' | 'show';
-export type MatchedBy = 'tmdb' | 'tvdb' | 'title';
+type CleanupMediaType = 'movie' | 'show';
+type MatchedBy = 'tmdb' | 'tvdb' | 'title';
 
 export interface CleanupClients {
   tautulli: TautulliClient;
@@ -17,7 +17,7 @@ export interface CleanupClients {
   sonarr?: Pick<SonarrClient, 'listSeries'>;
 }
 
-export interface CleanupOptions {
+interface CleanupOptions {
   unwatchedDays: number;
   minSizeGb: number;
   mediaType: CleanupMediaType | 'all';
@@ -26,7 +26,7 @@ export interface CleanupOptions {
   now?: Date;
 }
 
-export interface CleanupRow {
+interface CleanupRow {
   arr: 'radarr' | 'sonarr';
   /** The Radarr movie id or Sonarr series id to pass to the delete tool. */
   arrId: number;
@@ -43,7 +43,7 @@ export interface CleanupRow {
   deleteWith: 'radarr_delete_movie' | 'sonarr_delete_series';
 }
 
-export interface UnmatchedRow {
+interface UnmatchedRow {
   title: string;
   year?: number;
   mediaType: CleanupMediaType;
@@ -52,7 +52,7 @@ export interface UnmatchedRow {
   reason: string;
 }
 
-export interface CleanupReport {
+interface CleanupReport {
   unwatchedDays: number;
   /** Items last played before this (or never) count as unwatched. */
   cutoff: string;
@@ -86,7 +86,7 @@ export function parseGuid(guid: string | null | undefined): { tmdb?: number; tvd
  * Lowercased, accents, punctuation and a leading article dropped, "&" read as "and":
  * "The Amélie & Co." -> "amelie and co". Letters of every script are kept.
  */
-export function normalizeTitle(title: string): string {
+function normalizeTitle(title: string): string {
   return (
     title
       .normalize('NFKD')
