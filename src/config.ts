@@ -73,73 +73,129 @@ export class ConfigError extends Error {
 
 const TRANSPORTS: readonly TransportMode[] = ['stdio', 'http'];
 
+/** Names an instance's error messages: `<product>: <prefix>_URL ...`. */
+interface InstanceContext {
+  product: string;
+  prefix: string;
+  auth?: 'basic';
+}
+
+interface RawInstanceEnv {
+  rawUrl?: string;
+  apiKey?: string;
+  username?: string;
+  password?: string;
+}
+
+function readRawInstanceEnv(
+  env: NodeJS.ProcessEnv,
+  prefix: string,
+  auth?: 'basic',
+): RawInstanceEnv {
+  return {
+    rawUrl: env[`${prefix}_URL`]?.trim(),
+    apiKey: auth ? '' : env[`${prefix}_API_KEY`]?.trim(),
+    username: auth ? env[`${prefix}_USERNAME`]?.trim() : undefined,
+    password: auth ? env[`${prefix}_PASSWORD`]?.trim() || undefined : undefined,
+  };
+}
+
+/** The URL of a Basic-auth product, once its URL and username/password settings are consistent. */
+function requireBasicUrl(raw: RawInstanceEnv, { product, prefix }: InstanceContext): string {
+  const { rawUrl, username, password } = raw;
+  if (!rawUrl)
+    throw new ConfigError(
+      `${product}: ${prefix}_USERNAME/${prefix}_PASSWORD is set but ${prefix}_URL is not`,
+    );
+  if (!username !== !password)
+    throw new ConfigError(
+      `${product}: set both ${prefix}_USERNAME and ${prefix}_PASSWORD, or neither`,
+    );
+  // RFC 7617 splits Basic credentials at the first colon.
+  if (username?.includes(':'))
+    throw new ConfigError(`${product}: ${prefix}_USERNAME must not contain a colon`);
+  return rawUrl;
+}
+
+/** The URL of an API-key product, once its URL and key are both set. */
+function requireKeyedUrl(raw: RawInstanceEnv, { product, prefix }: InstanceContext): string {
+  if (!raw.rawUrl)
+    throw new ConfigError(`${product}: ${prefix}_API_KEY is set but ${prefix}_URL is not`);
+  if (!raw.apiKey)
+    throw new ConfigError(`${product}: ${prefix}_URL is set but ${prefix}_API_KEY is not`);
+  return raw.rawUrl;
+}
+
+function parseUrl(rawUrl: string, { product, prefix }: InstanceContext): URL {
+  // Neither message echoes the value: it may carry credentials.
+  try {
+    return new URL(rawUrl);
+  } catch {
+    throw new ConfigError(`${product}: ${prefix}_URL is not a valid URL`);
+  }
+}
+
+function assertNoUrlCredentials(url: URL, { product, prefix, auth }: InstanceContext): void {
+  // fetch refuses a URL with userinfo on every request, so such a URL can never work.
+  if (!url.username && !url.password) return;
+  throw new ConfigError(
+    `${product}: ${prefix}_URL must not contain credentials (user:password@); use ` +
+      (auth ? `${prefix}_USERNAME and ${prefix}_PASSWORD` : 'the API key only'),
+  );
+}
+
+function assertHttpScheme(url: URL, rawUrl: string, { product, prefix }: InstanceContext): void {
+  // `localhost:8989` parses with the scheme "localhost:" and only fails on the first call.
+  // `http:8989` parses too (as http://8989/), so the raw value must spell out the slashes.
+  const httpProtocol = url.protocol === 'http:' || url.protocol === 'https:';
+  if (httpProtocol && /^https?:\/\//i.test(rawUrl)) return;
+  throw new ConfigError(`${product}: ${prefix}_URL must start with http:// or https://`);
+}
+
+function assertNoQueryOrFragment(
+  url: URL,
+  rawUrl: string,
+  { product, prefix }: InstanceContext,
+): void {
+  // The client appends /api/... to the base URL, which a query or fragment would swallow.
+  // The raw value is checked too: a bare trailing ? or # parses to an empty search or hash.
+  if (!url.search && !url.hash && !/[?#]/.test(rawUrl)) return;
+  throw new ConfigError(`${product}: ${prefix}_URL must not contain a query string or fragment`);
+}
+
+function assertNotTransmissionRpcPath(url: URL, { product, prefix }: InstanceContext): void {
+  // The Transmission client appends /transmission/rpc itself.
+  if (!/\/transmission(\/rpc)?\/?$/i.test(url.pathname)) return;
+  throw new ConfigError(
+    `${product}: ${prefix}_URL is the daemon's base URL (for example http://host:9091); the server adds /transmission/rpc`,
+  );
+}
+
+/** Validates the URL in the order credentials, scheme, query/fragment, Transmission path. */
+function assertUsableUrl(rawUrl: string, context: InstanceContext): void {
+  const url = parseUrl(rawUrl, context);
+  assertNoUrlCredentials(url, context);
+  assertHttpScheme(url, rawUrl, context);
+  assertNoQueryOrFragment(url, rawUrl, context);
+  if (context.auth) assertNotTransmissionRpcPath(url, context);
+}
+
 function readInstance(
   env: NodeJS.ProcessEnv,
   product: string,
   prefix: string,
   auth?: 'basic',
 ): InstanceConfig | undefined {
-  const rawUrl = env[`${prefix}_URL`]?.trim();
-  const apiKey = auth ? '' : env[`${prefix}_API_KEY`]?.trim();
-  const username = auth ? env[`${prefix}_USERNAME`]?.trim() : undefined;
-  const password = auth ? env[`${prefix}_PASSWORD`]?.trim() || undefined : undefined;
+  const raw = readRawInstanceEnv(env, prefix, auth);
+  if (!raw.rawUrl && !raw.apiKey && !raw.username && !raw.password) return undefined;
 
-  if (!rawUrl && !apiKey && !username && !password) return undefined;
-  if (auth) {
-    if (!rawUrl)
-      throw new ConfigError(
-        `${product}: ${prefix}_USERNAME/${prefix}_PASSWORD is set but ${prefix}_URL is not`,
-      );
-    if (!username !== !password)
-      throw new ConfigError(
-        `${product}: set both ${prefix}_USERNAME and ${prefix}_PASSWORD, or neither`,
-      );
-    // RFC 7617 splits Basic credentials at the first colon.
-    if (username?.includes(':'))
-      throw new ConfigError(`${product}: ${prefix}_USERNAME must not contain a colon`);
-  } else {
-    if (!rawUrl)
-      throw new ConfigError(`${product}: ${prefix}_API_KEY is set but ${prefix}_URL is not`);
-    if (!apiKey)
-      throw new ConfigError(`${product}: ${prefix}_URL is set but ${prefix}_API_KEY is not`);
-  }
-
-  // Neither message echoes the value: it may carry credentials.
-  let url: URL;
-  try {
-    url = new URL(rawUrl);
-  } catch {
-    throw new ConfigError(`${product}: ${prefix}_URL is not a valid URL`);
-  }
-  // fetch refuses a URL with userinfo on every request, so such a URL can never work.
-  if (url.username || url.password) {
-    throw new ConfigError(
-      `${product}: ${prefix}_URL must not contain credentials (user:password@); use ` +
-        (auth ? `${prefix}_USERNAME and ${prefix}_PASSWORD` : 'the API key only'),
-    );
-  }
-  // `localhost:8989` parses with the scheme "localhost:" and only fails on the first call.
-  // `http:8989` parses too (as http://8989/), so the raw value must spell out the slashes.
-  if ((url.protocol !== 'http:' && url.protocol !== 'https:') || !/^https?:\/\//i.test(rawUrl)) {
-    throw new ConfigError(`${product}: ${prefix}_URL must start with http:// or https://`);
-  }
-  // The client appends /api/... to the base URL, which a query or fragment would swallow.
-  // The raw value is checked too: a bare trailing ? or # parses to an empty search or hash.
-  if (url.search || url.hash || /[?#]/.test(rawUrl)) {
-    throw new ConfigError(`${product}: ${prefix}_URL must not contain a query string or fragment`);
-  }
-
-  // The Transmission client appends /transmission/rpc itself.
-  if (auth && /\/transmission(\/rpc)?\/?$/i.test(url.pathname)) {
-    throw new ConfigError(
-      `${product}: ${prefix}_URL is the daemon's base URL (for example http://host:9091); the server adds /transmission/rpc`,
-    );
-  }
+  const context: InstanceContext = { product, prefix, auth };
+  const rawUrl = auth ? requireBasicUrl(raw, context) : requireKeyedUrl(raw, context);
+  assertUsableUrl(rawUrl, context);
 
   const baseUrl = rawUrl.replace(/\/+$/, '');
-  return username && password
-    ? { baseUrl, apiKey: apiKey ?? '', username, password }
-    : { baseUrl, apiKey: apiKey ?? '' };
+  const { apiKey = '', username, password } = raw;
+  return username && password ? { baseUrl, apiKey, username, password } : { baseUrl, apiKey };
 }
 
 /** The product's instance from envPrefix, else legacyEnvPrefix; both set must agree. */
@@ -207,21 +263,28 @@ export function weakTokenWarning(token: string | undefined): string | undefined 
   );
 }
 
-export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServarrConfig {
+const SETTINGS: readonly ProductSettings[] = PRODUCT_SETTINGS;
+
+function readInstances(env: NodeJS.ProcessEnv): ProductInstances {
   const instances: ProductInstances = {};
   for (const product of PRODUCT_SETTINGS) {
     const instance = readProductInstance(env, product);
     if (instance) instances[product.id] = instance;
   }
+  return instances;
+}
 
-  const settings: readonly ProductSettings[] = PRODUCT_SETTINGS;
-  const standalone = settings.filter((product) => !product.companionOf);
-  for (const product of settings) {
+function isConfigured(instances: ProductInstances, id: string): boolean {
+  return Boolean(instances[id as ProductId]);
+}
+
+/** A companion product (Tautulli) needs one of the products it feeds configured too. */
+function assertCompanionsHavePartner(instances: ProductInstances): void {
+  for (const product of SETTINGS) {
     const needs = product.companionOf;
-    if (!needs || !instances[product.id as ProductId]) continue;
-    if (needs.some((id) => instances[id as ProductId])) continue;
-    const pairs = settings
-      .filter((other) => needs.includes(other.id))
+    if (!needs || !isConfigured(instances, product.id)) continue;
+    if (needs.some((id) => isConfigured(instances, id))) continue;
+    const pairs = SETTINGS.filter((other) => needs.includes(other.id))
       .sort((a, b) => needs.indexOf(a.id) - needs.indexOf(b.id))
       .map((other) => `${other.envPrefix}_URL/${other.envPrefix}_API_KEY`);
     throw new ConfigError(
@@ -229,16 +292,28 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServarrConfig 
         `reports that also need ${pairs.join(' or ')}`,
     );
   }
-  if (!standalone.some((product) => instances[product.id as ProductId])) {
-    const pairs = standalone.map((product) => {
-      const pair = product.auth
-        ? `${product.envPrefix}_URL`
-        : `${product.envPrefix}_URL/${product.envPrefix}_API_KEY`;
-      const legacy = product.legacyEnvPrefix;
-      return legacy ? `${pair} (or ${legacy}_URL/${legacy}_API_KEY)` : pair;
-    });
-    throw new ConfigError(`No products configured. Set at least one of ${pairs.join(', ')}.`);
-  }
+}
+
+function envPair(product: ProductSettings): string {
+  const pair = product.auth
+    ? `${product.envPrefix}_URL`
+    : `${product.envPrefix}_URL/${product.envPrefix}_API_KEY`;
+  const legacy = product.legacyEnvPrefix;
+  return legacy ? `${pair} (or ${legacy}_URL/${legacy}_API_KEY)` : pair;
+}
+
+function assertStandaloneProductConfigured(instances: ProductInstances): void {
+  const standalone = SETTINGS.filter((product) => !product.companionOf);
+  if (standalone.some((product) => isConfigured(instances, product.id))) return;
+  throw new ConfigError(
+    `No products configured. Set at least one of ${standalone.map(envPair).join(', ')}.`,
+  );
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServarrConfig {
+  const instances = readInstances(env);
+  assertCompanionsHavePartner(instances);
+  assertStandaloneProductConfigured(instances);
 
   const transport = readTransport(env);
   const token = env.SERVARR_MCP_TOKEN?.trim() || undefined;
