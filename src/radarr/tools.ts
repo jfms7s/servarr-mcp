@@ -1,24 +1,26 @@
 import { z } from 'zod';
 import {
+  createDeleteBlocklistItemTool,
+  createDeleteQueueItemTool,
+  createGetBlocklistTool,
+  createGetCommandTool,
+  createGetHistoryTool,
+  createGetQueueTool,
+  createGrabReleaseTool,
+  runCommandConfirmed,
+} from '../arr/activity-tools.js';
+import {
   assertMoveBatchSize,
   assertMoveFilesChosen,
   MAX_MOVE_BATCH,
   trackMoveCommand,
 } from '../arr/bulk.js';
 import { CACHED_LIBRARY_NOTE, refreshInput } from '../arr/library.js';
-import { listWindow, page, pageOf } from '../arr/paging.js';
+import { calendarWindow, page, pageOf } from '../arr/paging.js';
 import { isWithinRoot, rootFolderOf, relocatePath } from '../arr/paths.js';
 import { findDuplicates } from '../arr/duplicates.js';
-import {
-  EXISTING_FILE,
-  MAX_CANDIDATES,
-  buildImportFiles,
-  checkSource,
-  importFolderConfirmInput,
-  importFolderNeedsConfirm,
-  importFolderPreview,
-  manualImportInput,
-} from '../arr/manual-import.js';
+import { createImportFolderTool, createManualImportTool } from '../arr/import-tools.js';
+import { EXISTING_FILE } from '../arr/manual-import.js';
 import { pickDefined } from '../arr/payload.js';
 import { capPreviews, rankAndFilterReleases } from '../arr/releases.js';
 import { createArrCommonTools, createUnmappedFoldersTool } from '../arr/tools.js';
@@ -51,6 +53,22 @@ const COMMAND_NAMES = [
 
 /** What Radarr queues for a file-moving edit: BulkMoveMovie from the editor, MoveMovie from PUT /movie. */
 const RADARR_MOVE_COMMANDS = ['BulkMoveMovie', 'MoveMovie'];
+
+const qualityProfileIdField = z
+  .number()
+  .int()
+  .optional()
+  .describe('From radarr_list_options (qualityProfiles)');
+
+const minimumAvailabilityField = z
+  .enum(['tba', 'announced', 'inCinemas', 'released'])
+  .optional()
+  .describe('When Radarr may start searching');
+
+const tagsField = z
+  .array(z.number().int())
+  .optional()
+  .describe('Tag ids from radarr_list_options (tags)');
 
 export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
   return [
@@ -188,10 +206,7 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
           .optional()
           .describe('When Radarr may start searching (default released)'),
         searchForMovie: z.boolean().optional().describe('Search immediately (default false)'),
-        tags: z
-          .array(z.number().int())
-          .optional()
-          .describe('Tag ids from radarr_list_options (tags)'),
+        tags: tagsField,
       },
       handler: async (args) => {
         const added = await client.addMovie({
@@ -222,15 +237,8 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
       inputSchema: {
         movieId: z.number().int().describe('Radarr movie id'),
         monitored: z.boolean().optional().describe('Monitor the movie'),
-        qualityProfileId: z
-          .number()
-          .int()
-          .optional()
-          .describe('From radarr_list_options (qualityProfiles)'),
-        minimumAvailability: z
-          .enum(['tba', 'announced', 'inCinemas', 'released'])
-          .optional()
-          .describe('When Radarr may start searching'),
+        qualityProfileId: qualityProfileIdField,
+        minimumAvailability: minimumAvailabilityField,
         rootFolderPath: z
           .string()
           .optional()
@@ -241,10 +249,7 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
           .describe(
             'Required with rootFolderPath: true moves the files, false repoints the record only',
           ),
-        tags: z
-          .array(z.number().int())
-          .optional()
-          .describe('Tag ids from radarr_list_options (tags)'),
+        tags: tagsField,
       },
       handler: async ({
         movieId,
@@ -300,15 +305,8 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
       inputSchema: {
         movieIds: z.array(z.number().int()).min(1).describe('Radarr movie ids to edit (minimum 1)'),
         monitored: z.boolean().optional().describe('Set monitored state'),
-        qualityProfileId: z
-          .number()
-          .int()
-          .optional()
-          .describe('From radarr_list_options (qualityProfiles)'),
-        minimumAvailability: z
-          .enum(['tba', 'announced', 'inCinemas', 'released'])
-          .optional()
-          .describe('When Radarr may start searching'),
+        qualityProfileId: qualityProfileIdField,
+        minimumAvailability: minimumAvailabilityField,
         rootFolderPath: z.string().optional().describe('New root folder path'),
         moveFiles: z
           .boolean()
@@ -316,10 +314,7 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
           .describe(
             'Required with rootFolderPath: true moves the files, false repoints the records only',
           ),
-        tags: z
-          .array(z.number().int())
-          .optional()
-          .describe('Tag ids from radarr_list_options (tags)'),
+        tags: tagsField,
         applyTags: z
           .enum(['add', 'remove', 'replace'])
           .optional()
@@ -457,11 +452,7 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
         'window; if they are omitted Radarr chooses its own short range around today. ' +
         'Use this to see upcoming releases. Results are returned as { totalMatched, offset, limit, movies }; ' +
         'default limit is 100 (pass limit and offset for other ranges). Rows omit the plot overview.',
-      inputSchema: {
-        start: z.string().optional().describe('ISO date, inclusive'),
-        end: z.string().optional().describe('ISO date, exclusive'),
-        ...listWindow,
-      },
+      inputSchema: calendarWindow,
       handler: async ({ start, end, limit, offset }) => {
         const { rows, ...window } = pageOf(await client.getCalendar({ start, end }), {
           limit,
@@ -471,61 +462,16 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
       },
     }),
 
-    defineTool({
-      name: 'radarr_get_queue',
-      effect: 'read',
-      description:
-        'List items currently downloading or awaiting import, with percent complete and any ' +
-        'error messages. Use this to diagnose stuck or failed downloads.',
-      inputSchema: { ...page },
-      handler: async (args) => {
-        const queue = await client.getQueue(args);
-        return { ...queue, records: queue.records.map(summarizeQueueRecord) };
-      },
-    }),
+    createGetQueueTool(client, 'radarr', summarizeQueueRecord),
 
-    defineTool({
-      name: 'radarr_delete_queue_item',
-      effect: 'destructive',
-      description:
-        'Destructive: remove an item from the download queue. Use removeFromClient to also ' +
-        'request removal from the torrent/usenet client, and blocklist to prevent re-importing.',
-      inputSchema: {
-        id: z.number().int().describe('Queue item id'),
-        removeFromClient: z
-          .boolean()
-          .optional()
-          .describe('Remove from download client (default false)'),
-        blocklist: z.boolean().optional().describe('Add to blocklist (default false)'),
-      },
-      handler: async ({ id, removeFromClient, blocklist }) => {
-        await client.deleteQueueItem(id, {
-          removeFromClient: removeFromClient ?? false,
-          blocklist: blocklist ?? false,
-        });
-        return undefined;
-      },
-    }),
+    createDeleteQueueItemTool(client, 'radarr'),
 
-    defineTool({
-      name: 'radarr_get_history',
-      effect: 'read',
-      description: 'List history of download, import and grab events.',
-      inputSchema: {
-        ...page,
-        eventType: z
-          .number()
-          .int()
-          .optional()
-          .describe(
-            'Filter by event type: 1 grabbed, 2 downloadFolderImported, 3 downloadFailed, 4 movieFileDeleted, 5 movieFileRenamed, 6 downloadIgnored. Omit for all events.',
-          ),
-      },
-      handler: async ({ page: pageNum, pageSize, eventType }) => {
-        const response = await client.getHistory({ page: pageNum, pageSize, eventType });
-        return { ...response, records: response.records.map(summarizeHistoryRecord) };
-      },
-    }),
+    createGetHistoryTool(
+      client,
+      'radarr',
+      'Filter by event type: 1 grabbed, 2 downloadFolderImported, 3 downloadFailed, 4 movieFileDeleted, 5 movieFileRenamed, 6 downloadIgnored. Omit for all events.',
+      summarizeHistoryRecord,
+    ),
 
     defineTool({
       name: 'radarr_get_wanted_missing',
@@ -561,29 +507,9 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
       },
     }),
 
-    defineTool({
-      name: 'radarr_get_blocklist',
-      effect: 'read',
-      description: 'List releases on the blocklist (failed imports or manually blocked).',
-      inputSchema: { ...page },
-      handler: async ({ page: pageNum, pageSize }) => {
-        const response = await client.getBlocklist({ page: pageNum, pageSize });
-        return { ...response, records: response.records.map(summarizeBlocklistRecord) };
-      },
-    }),
+    createGetBlocklistTool(client, 'radarr', summarizeBlocklistRecord),
 
-    defineTool({
-      name: 'radarr_delete_blocklist_item',
-      effect: 'destructive',
-      description: 'Destructive: remove a release from the blocklist.',
-      inputSchema: {
-        id: z.number().int().describe('Blocklist item id'),
-      },
-      handler: async ({ id }) => {
-        await client.deleteBlocklistItem(id);
-        return undefined;
-      },
-    }),
+    createDeleteBlocklistItemTool(client, 'radarr'),
 
     defineTool({
       name: 'radarr_list_collections',
@@ -611,28 +537,13 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
             'Required to run MissingMoviesSearch, prevents an accidental library-wide search',
           ),
       },
-      handler: async ({ confirm, ...command }) => {
-        if (command.name === 'MissingMoviesSearch' && confirm !== true) {
-          const missing = await client.getWantedMissing({ page: 1, pageSize: 1 });
-          return {
-            wouldRun: { command: command.name, missingCount: missing.totalRecords },
-            confirmRequired: true,
-          };
-        }
-        return client.runCommand(command);
-      },
+      handler: ({ confirm, ...command }) =>
+        runCommandConfirmed(client, 'MissingMoviesSearch', confirm, command),
     }),
 
-    defineTool({
-      name: 'radarr_get_command',
-      effect: 'read',
-      description:
-        'Poll the status of a background command launched by radarr_run_command or radarr_import_folder, or the ' +
-        'moveCommandId returned by radarr_update_movie and radarr_bulk_edit_movies.',
-      inputSchema: {
-        commandId: z.number().int().describe('Command id'),
-      },
-      handler: ({ commandId }) => client.getCommand(commandId),
+    createGetCommandTool(client, 'radarr', {
+      updateTool: 'radarr_update_movie',
+      bulkEditTool: 'radarr_bulk_edit_movies',
     }),
 
     defineTool({
@@ -666,11 +577,10 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
         rankAndFilterReleases(await client.searchReleases(movieId), summarizeRelease, filters),
     }),
 
-    defineTool({
-      name: 'radarr_grab_release',
-      effect: 'destructive',
-      description:
-        'Download a release from a previous search. Note two caveats: ' +
+    createGrabReleaseTool(
+      client,
+      'radarr',
+      'Download a release from a previous search. Note two caveats: ' +
         '(a) Radarr grabs from its cached search results, which expire after about 30 minutes — ' +
         'if the grab fails, run radarr_search_releases again first. ' +
         "(b) Grabbing a rejected release overrides Radarr's decision to DOWNLOAD it, not necessarily " +
@@ -678,20 +588,7 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
         'can still block import, leaving the item stuck in the queue. ' +
         'This starts a real download that Radarr tracks and imports (unlike prowlarr_grab_release, ' +
         'which bypasses Radarr).',
-      inputSchema: {
-        guid: z.string().min(1).describe('Release guid from radarr_search_releases'),
-        indexerId: z.number().int().describe('Release indexerId from radarr_search_releases'),
-      },
-      handler: async ({ guid, indexerId }) => {
-        const response = await client.grabRelease({ guid, indexerId });
-        return {
-          grabbed: true,
-          guid,
-          indexerId,
-          title: response.title,
-        };
-      },
-    }),
+    ),
 
     createUnmappedFoldersTool(
       client,
@@ -781,9 +678,7 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
       updateTool: 'radarr_update_movie',
     }),
 
-    defineTool({
-      name: 'radarr_import_folder',
-      effect: 'destructive',
+    createImportFolderTool(client, 'radarr', {
       description:
         'Scan a folder and import any movie file found into an existing movie entry in Radarr. ' +
         'This is asynchronous — it returns a command id that can be polled with radarr_get_command. ' +
@@ -794,41 +689,13 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
         'Move. Move takes the files out of the source folder (and Radarr may remove the emptied folder), which ' +
         'breaks a torrent still seeding from it. Copy leaves the source but, like the other modes, can replace an ' +
         'existing library file Radarr counts as an upgrade.',
-      inputSchema: {
-        path: z
-          .string()
-          .describe(
-            'Absolute path to the folder to import, as returned by radarr_list_unmapped_folders (folderPath field)',
-          ),
-        importMode: z
-          .enum(['Auto', 'Move', 'Copy'])
-          .optional()
-          .describe(
-            'How to handle the file: Auto (default; this tool sends no download-client id, so treat it as Move), Move (relocate to configured library), Copy (keep original, duplicate to library); every mode needs confirm: true',
-          ),
-        confirm: importFolderConfirmInput(),
-      },
-      handler: async ({ path, importMode, confirm }) => {
-        if (importFolderNeedsConfirm(confirm)) {
-          const candidates = await client.getManualImport({ folder: path });
-          return importFolderPreview('radarr', candidates, summarizeManualImportCandidate);
-        }
-        const command = await client.runCommand({
-          name: 'DownloadedMoviesScan',
-          path,
-          ...(importMode && { importMode }),
-        });
-        return {
-          commandId: command.id,
-          status: command.status,
-          message: `Scanning ${path} for movies to import`,
-        };
-      },
+      importModeDescription: 'the file',
+      scanCommand: 'DownloadedMoviesScan',
+      noun: 'movies',
+      summarize: summarizeManualImportCandidate,
     }),
 
-    defineTool({
-      name: 'radarr_manual_import',
-      effect: 'destructive',
+    createManualImportTool(client, 'radarr', {
       description:
         'Import files the arr will not import on its own: a completed download stuck in the queue (downloadId from ' +
         'radarr_get_queue) or a folder of files. Two stages. Without confirm it lists the candidate files with the Radarr ' +
@@ -840,56 +707,25 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
         'the files. importMode auto (default) lets the arr decide: it moves the files, but copies (or hard-links) a ' +
         'download its client is still seeding; move and copy force one. The import runs in the background: poll the ' +
         'returned commandId with radarr_get_command.',
-      inputSchema: {
-        ...manualImportInput(),
-        movieId: z
-          .number()
-          .int()
-          .optional()
-          .describe('Only consider files for this movie id; maps files Radarr could not match'),
-      },
-      handler: async (args) => {
-        checkSource(args);
-        const candidates = await client.getManualImport(
-          pickDefined(args, ['downloadId', 'folder', 'movieId']),
-        );
-        if (!args.confirm) {
-          return {
-            total: candidates.length,
-            candidates: candidates.slice(0, MAX_CANDIDATES).map(summarizeManualImportCandidate),
-            confirmRequired: true,
-            note: 'Nothing imported. Call again with confirm: true and files (paths from candidates) to import.',
-          };
-        }
-        if (!args.files)
-          throw new Error('confirm: true needs files, the candidate paths to import');
-        const { paths, files } = buildImportFiles(candidates, args.files, {
-          overrideRejections: args.overrideRejections,
-          toFile: (candidate): RadarrManualImportFile | string => {
-            if (!candidate.movie) return 'Radarr matched no movie; pass movieId to map it';
-            if (candidateReplacesFile(candidate) && !args.replaceExisting) return EXISTING_FILE;
-            return {
-              path: candidate.path,
-              folderName: candidate.folderName,
-              movieId: candidate.movie.id,
-              quality: candidate.quality,
-              languages: candidate.languages,
-              releaseGroup: candidate.releaseGroup,
-              indexerFlags: candidate.indexerFlags,
-              downloadId: candidate.downloadId ?? args.downloadId,
-            };
-          },
-        });
-        const command = await client.runCommand({
-          name: 'ManualImport',
-          importMode: args.importMode ?? 'auto',
-          files,
-        });
+      idKey: 'movieId',
+      idInput: z
+        .number()
+        .int()
+        .optional()
+        .describe('Only consider files for this movie id; maps files Radarr could not match'),
+      summarize: summarizeManualImportCandidate,
+      toFile: (candidate, args): RadarrManualImportFile | string => {
+        if (!candidate.movie) return 'Radarr matched no movie; pass movieId to map it';
+        if (candidateReplacesFile(candidate) && !args.replaceExisting) return EXISTING_FILE;
         return {
-          commandId: command.id,
-          status: command.status,
-          files: paths,
-          message: `Importing ${paths.length} file(s); poll commandId with radarr_get_command`,
+          path: candidate.path,
+          folderName: candidate.folderName,
+          movieId: candidate.movie.id,
+          quality: candidate.quality,
+          languages: candidate.languages,
+          releaseGroup: candidate.releaseGroup,
+          indexerFlags: candidate.indexerFlags,
+          downloadId: candidate.downloadId ?? args.downloadId,
         };
       },
     }),

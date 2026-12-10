@@ -1,30 +1,32 @@
 import { z } from 'zod';
 import {
+  createDeleteBlocklistItemTool,
+  createDeleteQueueItemTool,
+  createGetBlocklistTool,
+  createGetCommandTool,
+  createGetHistoryTool,
+  createGetQueueTool,
+  createGrabReleaseTool,
+  runCommandConfirmed,
+} from '../arr/activity-tools.js';
+import {
   assertMoveBatchSize,
   assertMoveFilesChosen,
   MAX_MOVE_BATCH,
   trackMoveCommand,
 } from '../arr/bulk.js';
 import { CACHED_LIBRARY_NOTE, refreshInput } from '../arr/library.js';
-import { listWindow, page, pageOf } from '../arr/paging.js';
+import { calendarWindow, listWindow, page, pageOf } from '../arr/paging.js';
 import { isWithinRoot, relocatePath } from '../arr/paths.js';
 import { findDuplicates } from '../arr/duplicates.js';
-import {
-  EXISTING_FILE,
-  MAX_CANDIDATES,
-  buildImportFiles,
-  checkSource,
-  importFolderConfirmInput,
-  importFolderNeedsConfirm,
-  importFolderPreview,
-  manualImportInput,
-} from '../arr/manual-import.js';
+import { createImportFolderTool, createManualImportTool } from '../arr/import-tools.js';
+import { EXISTING_FILE } from '../arr/manual-import.js';
 import { pickDefined } from '../arr/payload.js';
 import { capPreviews, rankAndFilterReleases } from '../arr/releases.js';
 import { createArrCommonTools, createUnmappedFoldersTool } from '../arr/tools.js';
 import { defineTool, type ToolDefinition } from '../mcp/types.js';
 import type { SonarrClient } from './client.js';
-import type { SeriesBulkEditPayload, SonarrManualImportFile } from './types.js';
+import type { Series, SeriesBulkEditPayload, SonarrManualImportFile } from './types.js';
 import {
   summarizeBlocklistRecord,
   summarizeEpisode,
@@ -53,6 +55,71 @@ const COMMAND_NAMES = [
 
 /** What Sonarr queues for a file-moving edit: BulkMoveSeries from the editor, MoveSeries from PUT /series. */
 const SONARR_MOVE_COMMANDS = ['BulkMoveSeries', 'MoveSeries'];
+
+interface SeriesFilters {
+  rootFolder?: string;
+  monitored?: boolean;
+  genre?: string;
+  titleContains?: string;
+  seriesType?: string;
+}
+
+/** A predicate for the filters that were given, checked in a fixed order; none given matches all. */
+function seriesMatcher(filters: SeriesFilters): (series: Series) => boolean {
+  const { rootFolder, monitored, genre, titleContains, seriesType } = filters;
+  const genreLower = genre?.toLowerCase();
+  const titleLower = titleContains?.toLowerCase();
+  const checks: ((series: Series) => boolean)[] = [];
+  if (rootFolder !== undefined)
+    checks.push((s) => isWithinRoot(s.path ?? s.rootFolderPath, rootFolder));
+  if (monitored !== undefined) checks.push((s) => s.monitored === monitored);
+  if (genreLower !== undefined)
+    checks.push((s) => !!s.genres?.some((g) => g.toLowerCase().includes(genreLower)));
+  if (titleLower !== undefined) checks.push((s) => s.title.toLowerCase().includes(titleLower));
+  if (seriesType !== undefined) checks.push((s) => s.seriesType === seriesType);
+  return (series) => checks.every((check) => check(series));
+}
+
+/** What sonarr_delete_series shows instead of deleting files that were not confirmed. */
+function wouldDeleteSeries(series: Series) {
+  return {
+    wouldDelete: {
+      title: series.title,
+      year: series.year,
+      path: series.path,
+      episodeFileCount: series.statistics?.episodeFileCount ?? 0,
+      sizeOnDisk: series.statistics?.sizeOnDisk ?? 0,
+      monitored: series.monitored,
+    },
+    confirmRequired: true,
+  };
+}
+
+interface ReleaseSearchIds {
+  episodeId?: number;
+  seriesId?: number;
+  seasonNumber?: number;
+}
+
+/** The interactive-search target: episodeId alone, or seriesId + seasonNumber together. */
+function releaseSearchTarget({ episodeId, seriesId, seasonNumber }: ReleaseSearchIds) {
+  const hasEpisodeId = episodeId !== undefined;
+  const hasSeriesId = seriesId !== undefined;
+  const hasSeasonNumber = seasonNumber !== undefined;
+  const hasSeasonPackField = hasSeriesId || hasSeasonNumber;
+
+  if (!hasEpisodeId && !hasSeasonPackField) {
+    throw new Error('Must provide either episodeId alone OR seriesId + seasonNumber together');
+  }
+  if (hasEpisodeId && hasSeasonPackField) {
+    throw new Error('Cannot mix episodeId with seriesId/seasonNumber; use one mode only');
+  }
+  if (hasEpisodeId) return { episodeId };
+  if (!hasSeriesId || !hasSeasonNumber) {
+    throw new Error('seriesId and seasonNumber must be provided together');
+  }
+  return { seriesId, seasonNumber };
+}
 
 export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
   return [
@@ -113,22 +180,9 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
       }) => {
         const allSeries = await client.listSeries({ refresh });
 
-        // Apply filters client-side
-        const genreLower = genre?.toLowerCase();
-        const titleLower = titleContains?.toLowerCase();
-        const filtered = allSeries.filter((s) => {
-          if (rootFolder !== undefined && !isWithinRoot(s.path ?? s.rootFolderPath, rootFolder))
-            return false;
-          if (monitored !== undefined && s.monitored !== monitored) return false;
-          if (
-            genreLower !== undefined &&
-            !s.genres?.some((g) => g.toLowerCase().includes(genreLower))
-          )
-            return false;
-          if (titleLower !== undefined && !s.title.toLowerCase().includes(titleLower)) return false;
-          if (seriesType !== undefined && s.seriesType !== seriesType) return false;
-          return true;
-        });
+        const filtered = allSeries.filter(
+          seriesMatcher({ rootFolder, monitored, genre, titleContains, seriesType }),
+        );
 
         const totalMatched = filtered.length;
         const series = filtered
@@ -231,18 +285,7 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
       handler: async ({ seriesId, deleteFiles, confirmDeleteFiles, addImportListExclusion }) => {
         // Guard against destructive operations without confirmation
         if (deleteFiles && !confirmDeleteFiles) {
-          const series = await client.getSeries(seriesId);
-          return {
-            wouldDelete: {
-              title: series.title,
-              year: series.year,
-              path: series.path,
-              episodeFileCount: series.statistics?.episodeFileCount ?? 0,
-              sizeOnDisk: series.statistics?.sizeOnDisk ?? 0,
-              monitored: series.monitored,
-            },
-            confirmRequired: true,
-          };
+          return wouldDeleteSeries(await client.getSeries(seriesId));
         }
 
         await client.deleteSeries(seriesId, {
@@ -253,18 +296,7 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
       },
     }),
 
-    defineTool({
-      name: 'sonarr_get_queue',
-      effect: 'read',
-      description:
-        'List items currently downloading or awaiting import, with percent complete and any ' +
-        'error messages. Use this to diagnose stuck or failed downloads.',
-      inputSchema: { ...page },
-      handler: async (args) => {
-        const queue = await client.getQueue(args);
-        return { ...queue, records: queue.records.map(summarizeQueueRecord) };
-      },
-    }),
+    createGetQueueTool(client, 'sonarr', summarizeQueueRecord),
 
     defineTool({
       name: 'sonarr_run_command',
@@ -289,16 +321,8 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
             'Required to run MissingEpisodeSearch, prevents an accidental library-wide search',
           ),
       },
-      handler: async ({ confirm, ...command }) => {
-        if (command.name === 'MissingEpisodeSearch' && confirm !== true) {
-          const missing = await client.getWantedMissing({ page: 1, pageSize: 1 });
-          return {
-            wouldRun: { command: command.name, missingCount: missing.totalRecords },
-            confirmRequired: true,
-          };
-        }
-        return client.runCommand(command);
-      },
+      handler: ({ confirm, ...command }) =>
+        runCommandConfirmed(client, 'MissingEpisodeSearch', confirm, command),
     }),
 
     defineTool({
@@ -309,11 +333,7 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
         'window; if they are omitted Sonarr chooses its own short range around today. ' +
         'Results are returned as { totalMatched, offset, limit, episodes }; default limit is 100 ' +
         '(pass limit and offset for other ranges). Rows omit the plot overview.',
-      inputSchema: {
-        start: z.string().optional().describe('ISO date, inclusive'),
-        end: z.string().optional().describe('ISO date, exclusive'),
-        ...listWindow,
-      },
+      inputSchema: calendarWindow,
       handler: async ({ start, end, limit, offset }) => {
         const calendar = await client.getCalendar({ start, end, includeSeries: true });
         const { rows, ...window } = pageOf(calendar, { limit, offset });
@@ -522,48 +542,14 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
       },
     }),
 
-    defineTool({
-      name: 'sonarr_delete_queue_item',
-      effect: 'destructive',
-      description:
-        'Destructive: remove an item from the download queue. Use removeFromClient to also ' +
-        'request removal from the torrent/usenet client, and blocklist to prevent re-importing.',
-      inputSchema: {
-        id: z.number().int().describe('Queue item id'),
-        removeFromClient: z
-          .boolean()
-          .optional()
-          .describe('Remove from download client (default false)'),
-        blocklist: z.boolean().optional().describe('Add to blocklist (default false)'),
-      },
-      handler: async ({ id, removeFromClient, blocklist }) => {
-        await client.deleteQueueItem(id, {
-          removeFromClient: removeFromClient ?? false,
-          blocklist: blocklist ?? false,
-        });
-        return undefined;
-      },
-    }),
+    createDeleteQueueItemTool(client, 'sonarr'),
 
-    defineTool({
-      name: 'sonarr_get_history',
-      effect: 'read',
-      description: 'List history of download, import and grab events.',
-      inputSchema: {
-        ...page,
-        eventType: z
-          .number()
-          .int()
-          .optional()
-          .describe(
-            'Filter by event type: 1 grabbed, 2 seriesFolderImported, 3 downloadFolderImported, 4 downloadFailed, 5 episodeFileDeleted, 6 episodeFileRenamed, 7 downloadIgnored. Omit for all events.',
-          ),
-      },
-      handler: async ({ page: pageNum, pageSize, eventType }) => {
-        const response = await client.getHistory({ page: pageNum, pageSize, eventType });
-        return { ...response, records: response.records.map(summarizeHistoryRecord) };
-      },
-    }),
+    createGetHistoryTool(
+      client,
+      'sonarr',
+      'Filter by event type: 1 grabbed, 2 seriesFolderImported, 3 downloadFolderImported, 4 downloadFailed, 5 episodeFileDeleted, 6 episodeFileRenamed, 7 downloadIgnored. Omit for all events.',
+      summarizeHistoryRecord,
+    ),
 
     defineTool({
       name: 'sonarr_get_wanted_missing',
@@ -608,40 +594,13 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
       },
     }),
 
-    defineTool({
-      name: 'sonarr_get_blocklist',
-      effect: 'read',
-      description: 'List releases on the blocklist (failed imports or manually blocked).',
-      inputSchema: { ...page },
-      handler: async ({ page: pageNum, pageSize }) => {
-        const response = await client.getBlocklist({ page: pageNum, pageSize });
-        return { ...response, records: response.records.map(summarizeBlocklistRecord) };
-      },
-    }),
+    createGetBlocklistTool(client, 'sonarr', summarizeBlocklistRecord),
 
-    defineTool({
-      name: 'sonarr_delete_blocklist_item',
-      effect: 'destructive',
-      description: 'Destructive: remove a release from the blocklist.',
-      inputSchema: {
-        id: z.number().int().describe('Blocklist item id'),
-      },
-      handler: async ({ id }) => {
-        await client.deleteBlocklistItem(id);
-        return undefined;
-      },
-    }),
+    createDeleteBlocklistItemTool(client, 'sonarr'),
 
-    defineTool({
-      name: 'sonarr_get_command',
-      effect: 'read',
-      description:
-        'Poll the status of a background command launched by sonarr_run_command or sonarr_import_folder, or the ' +
-        'moveCommandId returned by sonarr_update_series and sonarr_bulk_edit_series.',
-      inputSchema: {
-        commandId: z.number().int().describe('Command id'),
-      },
-      handler: ({ commandId }) => client.getCommand(commandId),
+    createGetCommandTool(client, 'sonarr', {
+      updateTool: 'sonarr_update_series',
+      bulkEditTool: 'sonarr_bulk_edit_series',
     }),
 
     ...createArrCommonTools(client, 'sonarr', {
@@ -679,29 +638,7 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
           .describe('Maximum results to return (default 20)'),
       },
       handler: async (args) => {
-        // Validation: exactly one mode - episodeId alone OR seriesId + seasonNumber together
-        const hasEpisodeId = args.episodeId !== undefined;
-        const hasSeriesId = args.seriesId !== undefined;
-        const hasSeasonNumber = args.seasonNumber !== undefined;
-
-        if (!hasEpisodeId && !hasSeriesId && !hasSeasonNumber) {
-          throw new Error(
-            'Must provide either episodeId alone OR seriesId + seasonNumber together',
-          );
-        }
-
-        if (hasEpisodeId && (hasSeriesId || hasSeasonNumber)) {
-          throw new Error('Cannot mix episodeId with seriesId/seasonNumber; use one mode only');
-        }
-
-        if ((hasSeriesId && !hasSeasonNumber) || (hasSeasonNumber && !hasSeriesId)) {
-          throw new Error('seriesId and seasonNumber must be provided together');
-        }
-
-        // Call client with the appropriate parameters
-        const searchParams = hasEpisodeId
-          ? { episodeId: args.episodeId }
-          : { seriesId: args.seriesId, seasonNumber: args.seasonNumber };
+        const searchParams = releaseSearchTarget(args);
         return rankAndFilterReleases(
           await client.searchReleases(searchParams),
           summarizeRelease,
@@ -710,25 +647,11 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
       },
     }),
 
-    defineTool({
-      name: 'sonarr_grab_release',
-      effect: 'destructive',
-      description:
-        "Download a release via Sonarr. Grab uses cached search results (expire ~30 minutes); if grab fails, run sonarr_search_releases again. Grab overrides Sonarr's decision to DOWNLOAD but rejections can still block IMPORT, leaving items stuck in queue. Starts a real download tracked and imported by Sonarr (unlike prowlarr_grab_release, which bypasses Sonarr).",
-      inputSchema: {
-        guid: z.string().min(1).describe('Release guid from sonarr_search_releases'),
-        indexerId: z.number().int().describe('Release indexerId from sonarr_search_releases'),
-      },
-      handler: async ({ guid, indexerId }) => {
-        const grabbed = await client.grabRelease({ guid, indexerId });
-        return {
-          grabbed: true,
-          guid,
-          indexerId,
-          title: grabbed.title,
-        };
-      },
-    }),
+    createGrabReleaseTool(
+      client,
+      'sonarr',
+      "Download a release via Sonarr. Grab uses cached search results (expire ~30 minutes); if grab fails, run sonarr_search_releases again. Grab overrides Sonarr's decision to DOWNLOAD but rejections can still block IMPORT, leaving items stuck in queue. Starts a real download tracked and imported by Sonarr (unlike prowlarr_grab_release, which bypasses Sonarr).",
+    ),
 
     defineTool({
       name: 'sonarr_bulk_edit_series',
@@ -879,9 +802,7 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
       },
     }),
 
-    defineTool({
-      name: 'sonarr_import_folder',
-      effect: 'destructive',
+    createImportFolderTool(client, 'sonarr', {
       description:
         'Scan a folder and import any episode files found into existing series entries in Sonarr. ' +
         'This is asynchronous — it returns a command id that can be polled with sonarr_get_command. ' +
@@ -892,41 +813,13 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
         'Move. Move takes the files out of the source folder (and Sonarr may remove the emptied folder), which ' +
         'breaks a torrent still seeding from it. Copy leaves the source but, like the other modes, can replace an ' +
         'existing library file Sonarr counts as an upgrade.',
-      inputSchema: {
-        path: z
-          .string()
-          .describe(
-            'Absolute path to the folder to import, as returned by sonarr_list_unmapped_folders (folderPath field)',
-          ),
-        importMode: z
-          .enum(['Auto', 'Move', 'Copy'])
-          .optional()
-          .describe(
-            'How to handle files: Auto (default; this tool sends no download-client id, so treat it as Move), Move (relocate to configured library), Copy (keep original, duplicate to library); every mode needs confirm: true',
-          ),
-        confirm: importFolderConfirmInput(),
-      },
-      handler: async ({ path, importMode, confirm }) => {
-        if (importFolderNeedsConfirm(confirm)) {
-          const candidates = await client.getManualImport({ folder: path });
-          return importFolderPreview('sonarr', candidates, summarizeManualImportCandidate);
-        }
-        const command = await client.runCommand({
-          name: 'DownloadedEpisodesScan',
-          path,
-          ...(importMode && { importMode }),
-        });
-        return {
-          commandId: command.id,
-          status: command.status,
-          message: `Scanning ${path} for episodes to import`,
-        };
-      },
+      importModeDescription: 'files',
+      scanCommand: 'DownloadedEpisodesScan',
+      noun: 'episodes',
+      summarize: summarizeManualImportCandidate,
     }),
 
-    defineTool({
-      name: 'sonarr_manual_import',
-      effect: 'destructive',
+    createManualImportTool(client, 'sonarr', {
       description:
         'Import files the arr will not import on its own: a completed download stuck in the queue (downloadId from ' +
         'sonarr_get_queue) or a folder of files. Two stages. Without confirm it lists the candidate files with the Sonarr ' +
@@ -938,59 +831,28 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
         'the files. importMode auto (default) lets the arr decide: it moves the files, but copies (or hard-links) a ' +
         'download its client is still seeding; move and copy force one. The import runs in the background: poll the ' +
         'returned commandId with sonarr_get_command.',
-      inputSchema: {
-        ...manualImportInput(),
-        seriesId: z
-          .number()
-          .int()
-          .optional()
-          .describe('Only consider files for this series id; maps files Sonarr could not match'),
-      },
-      handler: async (args) => {
-        checkSource(args);
-        const candidates = await client.getManualImport(
-          pickDefined(args, ['downloadId', 'folder', 'seriesId']),
-        );
-        if (!args.confirm) {
-          return {
-            total: candidates.length,
-            candidates: candidates.slice(0, MAX_CANDIDATES).map(summarizeManualImportCandidate),
-            confirmRequired: true,
-            note: 'Nothing imported. Call again with confirm: true and files (paths from candidates) to import.',
-          };
-        }
-        if (!args.files)
-          throw new Error('confirm: true needs files, the candidate paths to import');
-        const { paths, files } = buildImportFiles(candidates, args.files, {
-          overrideRejections: args.overrideRejections,
-          toFile: (candidate): SonarrManualImportFile | string => {
-            if (!candidate.series) return 'Sonarr matched no series; pass seriesId to map it';
-            if (!candidate.episodes?.length) return 'Sonarr matched no episode';
-            if (candidateReplacesFile(candidate) && !args.replaceExisting) return EXISTING_FILE;
-            return {
-              path: candidate.path,
-              folderName: candidate.folderName,
-              seriesId: candidate.series.id,
-              episodeIds: candidate.episodes.map((episode) => episode.id),
-              quality: candidate.quality,
-              languages: candidate.languages,
-              releaseGroup: candidate.releaseGroup,
-              indexerFlags: candidate.indexerFlags,
-              releaseType: candidate.releaseType,
-              downloadId: candidate.downloadId ?? args.downloadId,
-            };
-          },
-        });
-        const command = await client.runCommand({
-          name: 'ManualImport',
-          importMode: args.importMode ?? 'auto',
-          files,
-        });
+      idKey: 'seriesId',
+      idInput: z
+        .number()
+        .int()
+        .optional()
+        .describe('Only consider files for this series id; maps files Sonarr could not match'),
+      summarize: summarizeManualImportCandidate,
+      toFile: (candidate, args): SonarrManualImportFile | string => {
+        if (!candidate.series) return 'Sonarr matched no series; pass seriesId to map it';
+        if (!candidate.episodes?.length) return 'Sonarr matched no episode';
+        if (candidateReplacesFile(candidate) && !args.replaceExisting) return EXISTING_FILE;
         return {
-          commandId: command.id,
-          status: command.status,
-          files: paths,
-          message: `Importing ${paths.length} file(s); poll commandId with sonarr_get_command`,
+          path: candidate.path,
+          folderName: candidate.folderName,
+          seriesId: candidate.series.id,
+          episodeIds: candidate.episodes.map((episode) => episode.id),
+          quality: candidate.quality,
+          languages: candidate.languages,
+          releaseGroup: candidate.releaseGroup,
+          indexerFlags: candidate.indexerFlags,
+          releaseType: candidate.releaseType,
+          downloadId: candidate.downloadId ?? args.downloadId,
         };
       },
     }),
