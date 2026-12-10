@@ -1,12 +1,9 @@
 import { HttpResponse, http } from 'msw';
-import { setupServer } from 'msw/node';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createOverseerrClient } from '../../src/overseerr/client.js';
+import { useMswServer } from '../helpers/msw.js';
 
-const server = setupServer();
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
-afterEach(() => server.resetHandlers());
-afterAll(() => server.close());
+const server = useMswServer();
 
 const client = createOverseerrClient({ baseUrl: 'http://overseerr.test:5055', apiKey: 'k' });
 const url = (path: string) => `http://overseerr.test:5055/api/v1${path}`;

@@ -1,15 +1,12 @@
 import { HttpResponse, http } from 'msw';
-import { setupServer } from 'msw/node';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createSonarrClient } from '../../src/sonarr/client.js';
 import { summarizeQueueRecord } from '../../src/sonarr/shape.js';
 import { createSonarrTools } from '../../src/sonarr/tools.js';
 import type { QueueRecord } from '../../src/sonarr/types.js';
+import { useMswServer } from '../helpers/msw.js';
 
-const server = setupServer();
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
-afterEach(() => server.resetHandlers());
-afterAll(() => server.close());
+const server = useMswServer();
 
 const base = 'http://sonarr.test:8989';
 const client = createSonarrClient({ baseUrl: base, apiKey: 'k' });

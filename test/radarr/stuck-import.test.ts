@@ -1,15 +1,12 @@
 import { HttpResponse, http } from 'msw';
-import { setupServer } from 'msw/node';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createRadarrClient } from '../../src/radarr/client.js';
 import { summarizeQueueRecord } from '../../src/radarr/shape.js';
 import { createRadarrTools } from '../../src/radarr/tools.js';
 import type { QueueRecord } from '../../src/radarr/types.js';
+import { useMswServer } from '../helpers/msw.js';
 
-const server = setupServer();
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
-afterEach(() => server.resetHandlers());
-afterAll(() => server.close());
+const server = useMswServer();
 
 const base = 'http://radarr.test:7878';
 const client = createRadarrClient({ baseUrl: base, apiKey: 'k' });
