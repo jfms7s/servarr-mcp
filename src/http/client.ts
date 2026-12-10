@@ -59,30 +59,35 @@ interface ArrValidationFailure {
   errorMessage?: string;
 }
 
+function validationFailureDetail(parsed: unknown): string | undefined {
+  if (!Array.isArray(parsed)) return undefined;
+  const messages = (parsed as ArrValidationFailure[])
+    .map((item) => [item.propertyName, item.errorMessage].filter(Boolean).join(' '))
+    .filter((text) => text.length > 0);
+  return messages.length > 0 ? truncate(messages.join('; ')) : undefined;
+}
+
+function objectMessageDetail(parsed: unknown): string | undefined {
+  if (!parsed || typeof parsed !== 'object') return undefined;
+  const record = parsed as Record<string, unknown>;
+  const message = record.message ?? record.error ?? record.title;
+  return typeof message === 'string' && message.length > 0 ? truncate(message) : undefined;
+}
+
+function parseJson(raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return undefined; // not JSON: the caller falls through to the raw body
+  }
+}
+
 function extractDetail(status: number, product: string, raw: string): string {
   if (status === 401 || status === 403) return `${product} rejected the API key`;
   if (!raw.trim()) return status >= 500 ? 'server error with no response body' : 'no response body';
 
-  try {
-    const parsed: unknown = JSON.parse(raw);
-
-    if (Array.isArray(parsed)) {
-      const messages = (parsed as ArrValidationFailure[])
-        .map((item) => [item.propertyName, item.errorMessage].filter(Boolean).join(' '))
-        .filter((text) => text.length > 0);
-      if (messages.length > 0) return truncate(messages.join('; '));
-    }
-
-    if (parsed && typeof parsed === 'object') {
-      const record = parsed as Record<string, unknown>;
-      const message = record.message ?? record.error ?? record.title;
-      if (typeof message === 'string' && message.length > 0) return truncate(message);
-    }
-  } catch {
-    // fall through to the raw body
-  }
-
-  return truncate(raw);
+  const parsed = parseJson(raw);
+  return validationFailureDetail(parsed) ?? objectMessageDetail(parsed) ?? truncate(raw);
 }
 
 function isTimeout(error: unknown): boolean {
@@ -94,6 +99,113 @@ function isTimeout(error: unknown): boolean {
 function causeDetail(cause: unknown): string {
   const inner = cause instanceof Error && cause.cause instanceof Error ? cause.cause : cause;
   return inner instanceof Error ? inner.message : String(inner);
+}
+
+interface RequestTarget {
+  product: string;
+  baseUrl: string;
+  method: string;
+  /** The API base plus the request path, without the query. */
+  apiPath: string;
+}
+
+function targetError(target: RequestTarget, detail: string): ArrApiError {
+  const { product, baseUrl, method, apiPath } = target;
+  return new ArrApiError({ product, baseUrl, method, path: apiPath, detail });
+}
+
+/** The server answered, so these errors carry no base URL. */
+function answeredError(
+  { product, method, apiPath }: RequestTarget,
+  detail: string,
+  status?: number,
+): ArrApiError {
+  return new ArrApiError({ product, method, path: apiPath, status, detail });
+}
+
+/**
+ * One signal bounds the whole exchange: the request and the body reads. It also fires when the
+ * MCP client cancels the tool call that made the request.
+ */
+interface ExchangeAbort {
+  signal: AbortSignal;
+  /** The error for a timeout or a client cancellation behind `cause`, else undefined. */
+  abortError(cause: unknown): ArrApiError | undefined;
+}
+
+function startExchangeAbort(timeoutMs: number, target: RequestTarget): ExchangeAbort {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const cancelled = currentRequestSignal();
+  const signal = cancelled ? AbortSignal.any([timeout, cancelled]) : timeout;
+  const abortDetail = (cause: unknown): string | undefined => {
+    if (cancelled?.aborted === true && !timeout.aborted) return CANCELLED_DETAIL;
+    return isTimeout(cause) ? timeoutDetail(timeoutMs) : undefined;
+  };
+  return {
+    signal,
+    abortError(cause) {
+      const detail = abortDetail(cause);
+      return detail === undefined ? undefined : targetError(target, detail);
+    },
+  };
+}
+
+async function sendRequest(
+  url: string,
+  init: RequestInit,
+  abort: ExchangeAbort,
+  target: RequestTarget,
+): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch (cause) {
+    throw abort.abortError(cause) ?? targetError(target, causeDetail(cause));
+  }
+}
+
+async function readBodyText(
+  response: Response,
+  abort: ExchangeAbort,
+  target: RequestTarget,
+): Promise<string> {
+  try {
+    return await response.text();
+  } catch (cause) {
+    // The connection dropped mid-body. No status, so callers read it as a failed connection;
+    // no base URL either, as the server did answer.
+    throw (
+      abort.abortError(cause) ??
+      answeredError(target, `response body could not be read: ${causeDetail(cause)}`)
+    );
+  }
+}
+
+function parseResponseJson<T>(text: string, status: number, target: RequestTarget): T {
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw answeredError(target, `response was not valid JSON: ${truncate(text)}`, status);
+  }
+}
+
+async function readResponse<T>(
+  response: Response,
+  abort: ExchangeAbort,
+  target: RequestTarget,
+): Promise<T> {
+  if (!response.ok) {
+    const raw = await response.text().catch(() => '');
+    throw answeredError(
+      target,
+      extractDetail(response.status, target.product, raw),
+      response.status,
+    );
+  }
+  if (response.status === 204) return undefined as T;
+
+  const text = await readBodyText(response, abort, target);
+  if (!text.trim()) return undefined as T;
+  return parseResponseJson<T>(text, response.status, target);
 }
 
 /**
@@ -119,105 +231,28 @@ export function createArrClient(options: ArrClientOptions): ArrHttpClient {
   ): Promise<T> {
     const apiPath = `${apiBase}${path}`;
     const url = `${baseUrl}${apiPath}${buildQuery(query)}`;
-    const timeoutMs = requestOptions?.timeoutMs ?? defaultTimeoutMs;
-    // One signal bounds the whole exchange: the request and the body reads below. It also
-    // fires when the MCP client cancels the tool call that made this request.
-    const timeout = AbortSignal.timeout(timeoutMs);
-    const cancelled = currentRequestSignal();
-    const signal = cancelled ? AbortSignal.any([timeout, cancelled]) : timeout;
-    const timedOut = () =>
-      new ArrApiError({
-        product,
-        baseUrl,
-        method,
-        path: apiPath,
-        detail: timeoutDetail(timeoutMs),
-      });
-    const wasCancelled = () => cancelled?.aborted === true && !timeout.aborted;
-    const cancelledError = () =>
-      new ArrApiError({
-        product,
-        baseUrl,
-        method,
-        path: apiPath,
-        detail: CANCELLED_DETAIL,
-      });
+    const target: RequestTarget = { product, baseUrl, method, apiPath };
+    const abort = startExchangeAbort(requestOptions?.timeoutMs ?? defaultTimeoutMs, target);
 
     // Servarr-style auth; see the note on createArrClient before adding a product that differs.
     const headers: Record<string, string> = { 'X-Api-Key': apiKey, Accept: 'application/json' };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
 
     if (credentialedBaseUrl) {
-      throw new ArrApiError({
-        product,
-        baseUrl,
-        method,
-        path: apiPath,
-        detail: 'the base URL contains credentials (user:password@); use the API key only',
-      });
+      throw targetError(
+        target,
+        'the base URL contains credentials (user:password@); use the API key only',
+      );
     }
 
-    let response: Response;
-    try {
-      response = await fetch(url, {
-        method,
-        headers,
-        body: body === undefined ? undefined : JSON.stringify(body),
-        signal,
-      });
-    } catch (cause) {
-      if (wasCancelled()) throw cancelledError();
-      if (isTimeout(cause)) throw timedOut();
-      throw new ArrApiError({
-        product,
-        baseUrl,
-        method,
-        path: apiPath,
-        detail: causeDetail(cause),
-      });
-    }
-
-    if (!response.ok) {
-      const raw = await response.text().catch(() => '');
-      throw new ArrApiError({
-        product,
-        method,
-        path: apiPath,
-        status: response.status,
-        detail: extractDetail(response.status, product, raw),
-      });
-    }
-
-    if (response.status === 204) return undefined as T;
-
-    let text: string;
-    try {
-      text = await response.text();
-    } catch (cause) {
-      if (wasCancelled()) throw cancelledError();
-      if (isTimeout(cause)) throw timedOut();
-      // The connection dropped mid-body. No status, so callers read it as a failed connection;
-      // no base URL either, as the server did answer.
-      throw new ArrApiError({
-        product,
-        method,
-        path: apiPath,
-        detail: `response body could not be read: ${causeDetail(cause)}`,
-      });
-    }
-    if (!text.trim()) return undefined as T;
-
-    try {
-      return JSON.parse(text) as T;
-    } catch {
-      throw new ArrApiError({
-        product,
-        method,
-        path: apiPath,
-        status: response.status,
-        detail: `response was not valid JSON: ${truncate(text)}`,
-      });
-    }
+    const init = {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: abort.signal,
+    };
+    const response = await sendRequest(url, init, abort, target);
+    return readResponse<T>(response, abort, target);
   }
 
   return {
