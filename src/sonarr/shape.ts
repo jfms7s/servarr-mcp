@@ -12,16 +12,10 @@ import type {
 import { rejectionReasons } from '../arr/manual-import.js';
 import { redactHistoryData } from '../arr/redact.js';
 import { summarizeMediaFileRef, type MediaFileRef } from '../arr/shape.js';
-
-const MAX_OVERVIEW = 300;
+import { truncateOverview } from '../text.js';
 
 function toGb(bytes: number): number {
   return Math.round((bytes / 1024 ** 3) * 100) / 100;
-}
-
-function truncateOverview(overview: string | undefined): string | undefined {
-  if (!overview) return undefined;
-  return overview.length > MAX_OVERVIEW ? `${overview.slice(0, MAX_OVERVIEW)}...` : overview;
 }
 
 // Lists pass { overview: false }: a plot summary is the bulk of a list row

@@ -12,13 +12,7 @@ import type {
 import { rejectionReasons } from '../arr/manual-import.js';
 import { redactHistoryData } from '../arr/redact.js';
 import { summarizeMediaFileRef, type MediaFileRef } from '../arr/shape.js';
-
-const MAX_OVERVIEW = 300;
-
-function truncateOverview(overview: string | undefined): string | undefined {
-  if (!overview) return undefined;
-  return overview.length > MAX_OVERVIEW ? `${overview.slice(0, MAX_OVERVIEW)}...` : overview;
-}
+import { truncateOverview } from '../text.js';
 
 // Lists pass { overview: false }: a plot summary is the bulk of a list row
 // (about 300 of 700 characters) and rarely what a list query is after.
