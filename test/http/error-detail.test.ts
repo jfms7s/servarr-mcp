@@ -1,17 +1,12 @@
 import { HttpResponse, http } from 'msw';
 import { describe, expect, it } from 'vitest';
-import { createArrClient } from '../../src/http/client.js';
 import { ArrApiError } from '../../src/http/errors.js';
+import { sonarrHttpClient } from '../helpers/arr-http-client.js';
 import { useMswServer } from '../helpers/msw.js';
 
 const server = useMswServer();
 
-const client = createArrClient({
-  product: 'Sonarr',
-  baseUrl: 'http://sonarr.test:8989',
-  apiKey: 'test-key',
-  apiBase: '/api/v3',
-});
+const client = sonarrHttpClient();
 
 async function detailOf(status: number, body: string): Promise<string> {
   server.use(

@@ -4,17 +4,13 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_TIMEOUT_MS, createArrClient } from '../../src/http/client.js';
 import { ArrApiError } from '../../src/http/errors.js';
+import { sonarrHttpClient } from '../helpers/arr-http-client.js';
 import { withRequestSignal } from '../../src/http/cancellation.js';
 
 describe('createArrClient network failures', () => {
   it('provides OS-level error detail for a real connection failure', async () => {
     // Point at a valid port nothing is listening on, with no MSW interceptor
-    const client = createArrClient({
-      product: 'Sonarr',
-      baseUrl: 'http://127.0.0.1:54321',
-      apiKey: 'test-key',
-      apiBase: '/api/v3',
-    });
+    const client = sonarrHttpClient('http://127.0.0.1:54321');
 
     const error = (await client.get('/series').catch((e: unknown) => e)) as ArrApiError;
     expect(error).toBeInstanceOf(ArrApiError);
@@ -31,12 +27,7 @@ describe('createArrClient with credentials in the base url', () => {
   // loadConfig rejects such a URL; this proves the client does not leak it either.
   // fetch refuses a URL with userinfo before connecting, so no network is needed.
   it('keeps the password out of the error message and detail', async () => {
-    const client = createArrClient({
-      product: 'Sonarr',
-      baseUrl: 'http://admin:hunter2@127.0.0.1:1',
-      apiKey: 'test-key',
-      apiBase: '/api/v3',
-    });
+    const client = sonarrHttpClient('http://admin:hunter2@127.0.0.1:1');
 
     const error = (await client.get('/series').catch((e: unknown) => e)) as ArrApiError;
     expect(error).toBeInstanceOf(ArrApiError);
@@ -48,12 +39,7 @@ describe('createArrClient with credentials in the base url', () => {
 
   it('never hands a credentialed base url to fetch, whatever the password holds', async () => {
     // A space ends a URL in free text, so only refusing up front keeps this one out.
-    const client = createArrClient({
-      product: 'Sonarr',
-      baseUrl: 'http://u:pa ss@127.0.0.1:1',
-      apiKey: 'test-key',
-      apiBase: '/api/v3',
-    });
+    const client = sonarrHttpClient('http://u:pa ss@127.0.0.1:1');
 
     const error = (await client.get('/series').catch((e: unknown) => e)) as ArrApiError;
     expect(error).toBeInstanceOf(ArrApiError);
