@@ -1,15 +1,42 @@
 import { HttpResponse, http } from 'msw';
-import { setupServer } from 'msw/node';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createOverseerrClient } from '../../src/overseerr/client.js';
+import { useMswServer } from '../helpers/msw.js';
 
-const server = setupServer();
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
-afterEach(() => server.resetHandlers());
-afterAll(() => server.close());
+const server = useMswServer();
 
 const client = createOverseerrClient({ baseUrl: 'http://overseerr.test:5055', apiKey: 'k' });
 const url = (path: string) => `http://overseerr.test:5055/api/v1${path}`;
+
+/** Serves an empty result page at `path` and records the `language` query param it was asked with. */
+function captureLanguage(path: string) {
+  const seen: { language: string | null } = { language: null };
+  server.use(
+    http.get(url(path), ({ request }) => {
+      seen.language = new URL(request.url).searchParams.get('language');
+      return HttpResponse.json({ page: 1, totalPages: 1, totalResults: 0, results: [] });
+    }),
+  );
+  return seen;
+}
+
+/** Serves PUT /request/1 with a minimal request record and records the body it received. */
+function capturePutRequestBody(extra: object) {
+  const seen: { body: unknown } = { body: null };
+  server.use(
+    http.put(url('/request/1'), async ({ request }) => {
+      seen.body = await request.json();
+      return HttpResponse.json({
+        id: 1,
+        status: 1,
+        ...extra,
+        createdAt: '2026-01-01T00:00:00Z',
+        updatedAt: '2026-01-15T00:00:00Z',
+      });
+    }),
+  );
+  return seen;
+}
 
 describe('OverseerrClient', () => {
   it('searches for media', async () => {
@@ -312,75 +339,39 @@ describe('OverseerrClient', () => {
   });
 
   it('discovers movies with language query param', async () => {
-    let seen: string | null = null;
-    server.use(
-      http.get(url('/discover/movies'), ({ request }) => {
-        seen = new URL(request.url).searchParams.get('language');
-        return HttpResponse.json({ page: 1, totalPages: 1, totalResults: 0, results: [] });
-      }),
-    );
+    const seen = captureLanguage('/discover/movies');
     await client.discoverMovies({ language: 'es' });
-    expect(seen).toBe('es');
+    expect(seen.language).toBe('es');
   });
 
   it('discovers tv with language query param', async () => {
-    let seen: string | null = null;
-    server.use(
-      http.get(url('/discover/tv'), ({ request }) => {
-        seen = new URL(request.url).searchParams.get('language');
-        return HttpResponse.json({ page: 1, totalPages: 1, totalResults: 0, results: [] });
-      }),
-    );
+    const seen = captureLanguage('/discover/tv');
     await client.discoverTv({ language: 'fr' });
-    expect(seen).toBe('fr');
+    expect(seen.language).toBe('fr');
   });
 
   it('gets movie recommendations with language query param', async () => {
-    let seen: string | null = null;
-    server.use(
-      http.get(url('/movie/550/recommendations'), ({ request }) => {
-        seen = new URL(request.url).searchParams.get('language');
-        return HttpResponse.json({ page: 1, totalPages: 1, totalResults: 0, results: [] });
-      }),
-    );
+    const seen = captureLanguage('/movie/550/recommendations');
     await client.getMovieRecommendations(550, undefined, 'de');
-    expect(seen).toBe('de');
+    expect(seen.language).toBe('de');
   });
 
   it('gets similar movies with language query param', async () => {
-    let seen: string | null = null;
-    server.use(
-      http.get(url('/movie/550/similar'), ({ request }) => {
-        seen = new URL(request.url).searchParams.get('language');
-        return HttpResponse.json({ page: 1, totalPages: 1, totalResults: 0, results: [] });
-      }),
-    );
+    const seen = captureLanguage('/movie/550/similar');
     await client.getSimilarMovies(550, undefined, 'it');
-    expect(seen).toBe('it');
+    expect(seen.language).toBe('it');
   });
 
   it('gets tv recommendations with language query param', async () => {
-    let seen: string | null = null;
-    server.use(
-      http.get(url('/tv/1399/recommendations'), ({ request }) => {
-        seen = new URL(request.url).searchParams.get('language');
-        return HttpResponse.json({ page: 1, totalPages: 1, totalResults: 0, results: [] });
-      }),
-    );
+    const seen = captureLanguage('/tv/1399/recommendations');
     await client.getTvRecommendations(1399, undefined, 'ja');
-    expect(seen).toBe('ja');
+    expect(seen.language).toBe('ja');
   });
 
   it('gets similar tv shows with language query param', async () => {
-    let seen: string | null = null;
-    server.use(
-      http.get(url('/tv/1399/similar'), ({ request }) => {
-        seen = new URL(request.url).searchParams.get('language');
-        return HttpResponse.json({ page: 1, totalPages: 1, totalResults: 0, results: [] });
-      }),
-    );
+    const seen = captureLanguage('/tv/1399/similar');
     await client.getSimilarTv(1399, undefined, 'pt');
-    expect(seen).toBe('pt');
+    expect(seen.language).toBe('pt');
   });
 
   it('lists radarr servers from /settings/radarr endpoint', async () => {
@@ -429,26 +420,16 @@ describe('OverseerrClient', () => {
   });
 
   it('updates a request with PUT /request/{requestId}', async () => {
-    let seenBody: unknown = null;
-    server.use(
-      http.put(url('/request/1'), async ({ request }) => {
-        seenBody = await request.json();
-        return HttpResponse.json({
-          id: 1,
-          status: 1,
-          rootFolder: '/mnt/archive/media/movies-anime',
-          profileId: 2,
-          createdAt: '2026-01-01T00:00:00Z',
-          updatedAt: '2026-01-15T00:00:00Z',
-        });
-      }),
-    );
+    const seen = capturePutRequestBody({
+      rootFolder: '/mnt/archive/media/movies-anime',
+      profileId: 2,
+    });
     const result = await client.updateRequest(1, {
       mediaType: 'movie',
       rootFolder: '/mnt/archive/media/movies-anime',
       profileId: 2,
     });
-    expect(seenBody).toEqual({
+    expect(seen.body).toEqual({
       mediaType: 'movie',
       rootFolder: '/mnt/archive/media/movies-anime',
       profileId: 2,
@@ -457,24 +438,12 @@ describe('OverseerrClient', () => {
   });
 
   it('sends only provided fields in update request payload', async () => {
-    let seenBody: unknown = null;
-    server.use(
-      http.put(url('/request/1'), async ({ request }) => {
-        seenBody = await request.json();
-        return HttpResponse.json({
-          id: 1,
-          status: 1,
-          is4k: true,
-          createdAt: '2026-01-01T00:00:00Z',
-          updatedAt: '2026-01-15T00:00:00Z',
-        });
-      }),
-    );
+    const seen = capturePutRequestBody({ is4k: true });
     await client.updateRequest(1, {
       mediaType: 'tv',
       is4k: true,
     });
-    expect(seenBody).toEqual({
+    expect(seen.body).toEqual({
       mediaType: 'tv',
       is4k: true,
     });

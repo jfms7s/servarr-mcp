@@ -1,12 +1,9 @@
 import { HttpResponse, http } from 'msw';
-import { setupServer } from 'msw/node';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { MEDIA_INFO_PAGE, createTautulliClient } from '../../src/tautulli/client.js';
+import { useMswServer } from '../helpers/msw.js';
 
-const server = setupServer();
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
-afterEach(() => server.resetHandlers());
-afterAll(() => server.close());
+const server = useMswServer();
 
 const KEY = 'secret-tautulli-key';
 const client = createTautulliClient({ baseUrl: 'http://tautulli.test:8181', apiKey: KEY });

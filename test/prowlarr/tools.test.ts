@@ -2,15 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { ProwlarrClient } from '../../src/prowlarr/client.js';
 import { createProwlarrTools } from '../../src/prowlarr/tools.js';
+import { toolLookup } from '../helpers/tools.js';
 
-function toolsFor(overrides: Partial<ProwlarrClient>) {
-  const tools = createProwlarrTools(overrides as ProwlarrClient);
-  return (name: string) => {
-    const tool = tools.find((t) => t.name === name);
-    if (!tool) throw new Error(`no tool named ${name}`);
-    return tool;
-  };
-}
+const toolsFor = (overrides: Partial<ProwlarrClient>) =>
+  toolLookup(createProwlarrTools(overrides as ProwlarrClient));
 
 describe('createProwlarrTools', () => {
   it('registers all 11 tools with unique prowlarr_ prefixed names', () => {

@@ -1,15 +1,13 @@
 import { HttpResponse, http } from 'msw';
-import { setupServer } from 'msw/node';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LIBRARY_TTL_MS } from '../../src/http/cache.js';
 import { createSonarrClient, type SonarrClient } from '../../src/sonarr/client.js';
 import { createSonarrTools } from '../../src/sonarr/tools.js';
 import type { Series } from '../../src/sonarr/types.js';
+import { useMswServer } from '../helpers/msw.js';
+import { findTool } from '../helpers/tools.js';
 
-const server = setupServer();
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
-afterEach(() => server.resetHandlers());
-afterAll(() => server.close());
+const server = useMswServer();
 
 const base = 'http://sonarr.test:8989';
 const url = (path: string) => `${base}/api/v3${path}`;
@@ -44,11 +42,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-function tool(name: string) {
-  const found = createSonarrTools(client).find((t) => t.name === name);
-  if (!found) throw new Error(`no tool named ${name}`);
-  return found;
-}
+const tool = (name: string) => findTool(createSonarrTools(client), name);
 
 describe('Sonarr library cache', () => {
   it('serves two sonarr_list_series pages and sonarr_find_duplicate_series from one GET /series', async () => {

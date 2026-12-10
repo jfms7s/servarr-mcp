@@ -2,15 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import type { RadarrClient } from '../../src/radarr/client.js';
 import { summarizeMovie } from '../../src/radarr/shape.js';
 import { createRadarrTools } from '../../src/radarr/tools.js';
+import { toolLookup } from '../helpers/tools.js';
 
-function toolsFor(overrides: Partial<RadarrClient>) {
-  const tools = createRadarrTools(overrides as RadarrClient);
-  return (name: string) => {
-    const tool = tools.find((t) => t.name === name);
-    if (!tool) throw new Error(`no tool named ${name}`);
-    return tool;
-  };
-}
+const toolsFor = (overrides: Partial<RadarrClient>) =>
+  toolLookup(createRadarrTools(overrides as RadarrClient));
 
 const movie = (id: number) => ({
   id,

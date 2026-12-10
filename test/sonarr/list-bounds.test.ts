@@ -2,15 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import type { SonarrClient } from '../../src/sonarr/client.js';
 import { summarizeEpisode, summarizeSeries } from '../../src/sonarr/shape.js';
 import { createSonarrTools } from '../../src/sonarr/tools.js';
+import { toolLookup } from '../helpers/tools.js';
 
-function toolsFor(overrides: Partial<SonarrClient>) {
-  const tools = createSonarrTools(overrides as SonarrClient);
-  return (name: string) => {
-    const tool = tools.find((t) => t.name === name);
-    if (!tool) throw new Error(`no tool named ${name}`);
-    return tool;
-  };
-}
+const toolsFor = (overrides: Partial<SonarrClient>) =>
+  toolLookup(createSonarrTools(overrides as SonarrClient));
 
 const series = (id: number) => ({
   id,

@@ -3,15 +3,10 @@ import { z } from 'zod';
 import type { OverseerrClient } from '../../src/overseerr/client.js';
 import { createOverseerrTools } from '../../src/overseerr/tools.js';
 import { ArrApiError } from '../../src/http/errors.js';
+import { toolLookup } from '../helpers/tools.js';
 
-function toolsFor(overrides: Partial<OverseerrClient>) {
-  const tools = createOverseerrTools(overrides as OverseerrClient);
-  return (name: string) => {
-    const tool = tools.find((t) => t.name === name);
-    if (!tool) throw new Error(`no tool named ${name}`);
-    return tool;
-  };
-}
+const toolsFor = (overrides: Partial<OverseerrClient>) =>
+  toolLookup(createOverseerrTools(overrides as OverseerrClient));
 
 const request = {
   id: 1,

@@ -1,21 +1,12 @@
 import { HttpResponse, http } from 'msw';
-import { setupServer } from 'msw/node';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { createArrClient } from '../../src/http/client.js';
+import { describe, expect, it } from 'vitest';
 import { ArrApiError } from '../../src/http/errors.js';
+import { sonarrHttpClient } from '../helpers/arr-http-client.js';
+import { useMswServer } from '../helpers/msw.js';
 
-const server = setupServer();
+const server = useMswServer();
 
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
-afterEach(() => server.resetHandlers());
-afterAll(() => server.close());
-
-const client = createArrClient({
-  product: 'Sonarr',
-  baseUrl: 'http://sonarr.test:8989',
-  apiKey: 'test-key',
-  apiBase: '/api/v3',
-});
+const client = sonarrHttpClient();
 
 async function detailOf(status: number, body: string): Promise<string> {
   server.use(

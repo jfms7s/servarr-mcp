@@ -17,6 +17,16 @@ const testTool = defineTool({
 describe('startHttp integration', () => {
   let handle: Awaited<ReturnType<typeof startHttp>> | null = null;
 
+  const start = (token: string) => startHttp(() => createServer([testTool]), { port: 0, token });
+
+  /** A refused request answers 401 with the bare body, which never echoes the token. */
+  async function expectUnauthorized(response: Response, token: string) {
+    expect(response.status).toBe(401);
+    const body = await response.json();
+    expect(body).toEqual({ error: 'unauthorized' });
+    expect(JSON.stringify(body)).not.toContain(token);
+  }
+
   afterEach(async () => {
     if (handle) {
       await handle.close();
@@ -26,10 +36,7 @@ describe('startHttp integration', () => {
 
   it('handles two sequential MCP requests over HTTP with valid token', async () => {
     const token = 'test-secret-token';
-    handle = await startHttp(() => createServer([testTool]), {
-      port: 0,
-      token,
-    });
+    handle = await start(token);
 
     const url = new URL(`http://127.0.0.1:${handle.port}/mcp`);
     const transport = new StreamableHTTPClientTransport(url, {
@@ -69,10 +76,7 @@ describe('startHttp integration', () => {
 
   it('rejects requests with missing authorization header', async () => {
     const token = 'test-secret-token';
-    handle = await startHttp(() => createServer([testTool]), {
-      port: 0,
-      token,
-    });
+    handle = await start(token);
 
     const url = new URL(`http://127.0.0.1:${handle.port}/mcp`);
     const response = await fetch(url, {
@@ -81,18 +85,12 @@ describe('startHttp integration', () => {
       body: JSON.stringify({ jsonrpc: '2.0', method: 'initialize', params: {}, id: 1 }),
     });
 
-    expect(response.status).toBe(401);
-    const body = await response.json();
-    expect(body).toEqual({ error: 'unauthorized' });
-    expect(JSON.stringify(body)).not.toContain(token);
+    await expectUnauthorized(response, token);
   });
 
   it('serves /healthz without a token and leaks nothing', async () => {
     const token = 'test-secret-token';
-    handle = await startHttp(() => createServer([testTool]), {
-      port: 0,
-      token,
-    });
+    handle = await start(token);
 
     // Kubernetes probes cannot present a bearer token, and /mcp answers an
     // unauthenticated probe with 401 -- which a probe reads as failure.
@@ -106,10 +104,7 @@ describe('startHttp integration', () => {
 
   it('rejects requests with wrong bearer token', async () => {
     const token = 'test-secret-token';
-    handle = await startHttp(() => createServer([testTool]), {
-      port: 0,
-      token,
-    });
+    handle = await start(token);
 
     const url = new URL(`http://127.0.0.1:${handle.port}/mcp`);
     const response = await fetch(url, {
@@ -121,15 +116,12 @@ describe('startHttp integration', () => {
       body: JSON.stringify({ jsonrpc: '2.0', method: 'initialize', params: {}, id: 1 }),
     });
 
-    expect(response.status).toBe(401);
-    const body = await response.json();
-    expect(body).toEqual({ error: 'unauthorized' });
-    expect(JSON.stringify(body)).not.toContain(token);
+    await expectUnauthorized(response, token);
   });
 
   it('answers a malformed JSON body with a JSON-RPC parse error, not an HTML stack trace', async () => {
     const token = 'test-secret-token';
-    handle = await startHttp(() => createServer([testTool]), { port: 0, token });
+    handle = await start(token);
     const url = `http://127.0.0.1:${handle.port}/mcp`;
 
     const response = await fetch(url, {
@@ -156,7 +148,7 @@ describe('startHttp integration', () => {
 
   it('answers an oversized body with a JSON-RPC error, not an HTML stack trace', async () => {
     const token = 'test-secret-token';
-    handle = await startHttp(() => createServer([testTool]), { port: 0, token });
+    handle = await start(token);
 
     const response = await fetch(`http://127.0.0.1:${handle.port}/mcp`, {
       method: 'POST',
