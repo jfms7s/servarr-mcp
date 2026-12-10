@@ -11,6 +11,8 @@ import type {
   TraceOptions,
   TraceResult,
   TraceStage,
+  RequestOutcome,
+  Target,
 } from './trace/types.js';
 
 export type {
@@ -41,32 +43,59 @@ export async function traceTitle(
 
   const resolved = await resolveTarget(input, clients);
   if (!('target' in resolved)) return unresolvedResult(input, resolved);
-  const target = resolved.target;
-  const stages: TraceStage[] = [];
+  const { target } = resolved;
+  const traced = await traceTarget(target, clients, now);
+  return result(input, target.mediaType, traced.title, traced.stages);
+}
 
+interface Traced {
+  stages: TraceStage[];
+  title: string | undefined;
+}
+
+const ARR_STAGES = ['record', 'history', 'queue', 'indexers'] as const;
+
+/** The request stage, then the record and (when there is one) its download stages. */
+async function traceTarget(target: Target, clients: TraceClients, now: Date): Promise<Traced> {
   const request = await traceRequest(target, clients);
-  stages.push(request.stage);
-  if (request.stop) return result(input, target.mediaType, target.title, stages);
+  if (request.stop) return { stages: [request.stage], title: target.title };
 
-  const arrLabel = target.mediaType === 'movie' ? 'Radarr' : 'Sonarr';
-  const arrConfigured = target.mediaType === 'movie' ? clients.radarr : clients.sonarr;
-  if (!arrConfigured) {
-    for (const stage of ['record', 'history', 'queue', 'indexers'] as const)
-      stages.push({ stage, ok: null, detail: `not configured: ${arrLabel}` });
-    return result(input, target.mediaType, target.title, stages);
+  const isMovie = target.mediaType === 'movie';
+  const arrLabel = isMovie ? 'Radarr' : 'Sonarr';
+  if (!(isMovie ? clients.radarr : clients.sonarr)) {
+    const notConfigured = ARR_STAGES.map((stage): TraceStage => ({
+      stage,
+      ok: null,
+      detail: `not configured: ${arrLabel}`,
+    }));
+    return { stages: [request.stage, ...notConfigured], title: target.title };
   }
+  return traceRecord(target, request, arrLabel, clients, now);
+}
 
+/** The record stage and, for a record the arr holds, its history, queue and indexers. */
+async function traceRecord(
+  target: Target,
+  request: RequestOutcome,
+  arrLabel: string,
+  clients: TraceClients,
+  now: Date,
+): Promise<Traced> {
   const record = await findRecord(target, clients);
-  if (record === undefined || typeof record === 'string') {
-    stages.push(missingRecordStage(record, arrLabel, request.status));
-    return result(input, target.mediaType, target.title, stages);
-  }
-  stages.push(recordStage(record));
-  if (request.staleFailure && record.complete)
-    stages[stages.indexOf(request.stage)] = request.staleFailure;
+  if (record === undefined || typeof record === 'string')
+    return {
+      stages: [request.stage, missingRecordStage(record, arrLabel, request.status)],
+      title: target.title,
+    };
 
-  stages.push(...(await traceDownload(record, clients, now)));
-  return result(input, target.mediaType, target.title ?? record.title, stages);
+  // A failed Overseerr request for a title that is on disk anyway is a stale failure.
+  const requestStage =
+    request.staleFailure && record.complete ? request.staleFailure : request.stage;
+  const download = await traceDownload(record, clients, now);
+  return {
+    stages: [requestStage, recordStage(record), ...download],
+    title: target.title ?? record.title,
+  };
 }
 
 const RULES =

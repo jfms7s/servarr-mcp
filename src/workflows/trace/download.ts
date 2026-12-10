@@ -161,26 +161,37 @@ async function traceIndexers(clients: TraceClients, now: Date): Promise<TraceSta
   return { stage: 'indexers', ok: false, detail: list };
 }
 
+function valueOf<T>(read: Read<T>): T | undefined {
+  return 'value' in read ? read.value : undefined;
+}
+
+/** The newest event, the last grab and the last import in newest-first history. */
+function historyFacts(events: HistoryEvent[] | undefined) {
+  return {
+    latest: events?.[0],
+    lastGrab: events?.find((e) => e.eventType === 'grabbed'),
+    lastImport: events?.find((e) => /imported$/i.test(e.eventType)),
+  };
+}
+
 function readFacts(
   record: ArrRecord,
   historyRead: Read<HistoryEvent[]>,
   queueRead: Read<QueueScan<QueueItem>>,
 ): DownloadFacts {
-  const events = 'value' in historyRead ? historyRead.value : undefined;
-  const scan = 'value' in queueRead ? queueRead.value : undefined;
+  const events = valueOf(historyRead);
+  const scan = valueOf(queueRead);
   const queued = scan?.items.length ?? 0;
   const queueTruncated = scan?.truncatedAt !== undefined && queued === 0;
-  const lastGrab = events?.find((e) => e.eventType === 'grabbed');
+  const history = historyFacts(events);
   const readInFull = events !== undefined && scan !== undefined && !queueTruncated;
-  const nothingGrabbed = !record.complete && readInFull && !lastGrab && queued === 0;
+  const nothingGrabbed = !record.complete && readInFull && !history.lastGrab && queued === 0;
   return {
     events,
     scan,
     queued,
     queueTruncated,
-    latest: events?.[0],
-    lastGrab,
-    lastImport: events?.find((e) => /imported$/i.test(e.eventType)),
+    ...history,
     nothingGrabbed,
     notReleased: nothingGrabbed && record.unreleased !== undefined,
   };
@@ -232,13 +243,13 @@ async function indexersStage(
   };
 }
 
-/** The history stage once both reads are in: what the latest events say about the grab. */
-function judgeHistory(
+/** A history verdict that overrides the summary: a failure, not released yet, or no grab. */
+function historyVerdict(
   record: ArrRecord,
   facts: DownloadFacts,
   indexerStage: TraceStage,
-): TraceStage {
-  const { latest, lastGrab, lastImport, nothingGrabbed, notReleased } = facts;
+): TraceStage | undefined {
+  const { latest, nothingGrabbed, notReleased } = facts;
   if (latest && FAILURE_EVENTS.has(latest.eventType.toLowerCase()))
     return { stage: 'history', ok: false, detail: `latest event ${describeEvent(latest)}` };
   if (notReleased && record.monitored)
@@ -253,12 +264,26 @@ function judgeHistory(
       ok: false,
       detail: `monitored but nothing grabbed yet; run ${record.arr}_search_releases`,
     };
+  return undefined;
+}
+
+function historySummary(facts: DownloadFacts, indexerStage: TraceStage): TraceStage {
+  const { lastGrab, lastImport, nothingGrabbed } = facts;
   const parts = [
     lastGrab ? `last grab ${describeEvent(lastGrab)}` : 'no grab',
     lastImport ? `last import ${day(lastImport.date)}` : 'no import yet',
   ];
   if (nothingGrabbed && indexerStage.ok === false) parts.push('see indexers');
   return { stage: 'history', ok: true, detail: parts.join(', ') };
+}
+
+/** The history stage once both reads are in: what the latest events say about the grab. */
+function judgeHistory(
+  record: ArrRecord,
+  facts: DownloadFacts,
+  indexerStage: TraceStage,
+): TraceStage {
+  return historyVerdict(record, facts, indexerStage) ?? historySummary(facts, indexerStage);
 }
 
 function historyStageFor(
