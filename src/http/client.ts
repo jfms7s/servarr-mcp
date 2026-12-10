@@ -74,11 +74,16 @@ function objectMessageDetail(parsed: unknown): string | undefined {
   return typeof message === 'string' && message.length > 0 ? truncate(message) : undefined;
 }
 
-function parseJson(raw: string): unknown {
+/**
+ * The message in a JSON error body, or undefined. Anything that throws (not JSON, or an array
+ * holding null) falls through to the raw body, as the whole read is one try.
+ */
+function jsonDetail(raw: string): string | undefined {
   try {
-    return JSON.parse(raw);
+    const parsed: unknown = JSON.parse(raw);
+    return validationFailureDetail(parsed) ?? objectMessageDetail(parsed);
   } catch {
-    return undefined; // not JSON: the caller falls through to the raw body
+    return undefined;
   }
 }
 
@@ -86,8 +91,7 @@ function extractDetail(status: number, product: string, raw: string): string {
   if (status === 401 || status === 403) return `${product} rejected the API key`;
   if (!raw.trim()) return status >= 500 ? 'server error with no response body' : 'no response body';
 
-  const parsed = parseJson(raw);
-  return validationFailureDetail(parsed) ?? objectMessageDetail(parsed) ?? truncate(raw);
+  return jsonDetail(raw) ?? truncate(raw);
 }
 
 function isTimeout(error: unknown): boolean {

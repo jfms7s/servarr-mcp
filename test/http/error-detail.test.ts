@@ -70,6 +70,11 @@ describe('error detail extraction', () => {
     expect(await detailOf(400, '"text"')).toBe('"text"');
   });
 
+  it('falls back to the raw body when a validation array holds null', async () => {
+    expect(await detailOf(400, '[null]')).toBe('[null]');
+    expect(await detailOf(400, '[null,{"propertyName":"a"}]')).toBe('[null,{"propertyName":"a"}]');
+  });
+
   it('truncates a long detail to 200 characters', async () => {
     const long = 'x'.repeat(250);
     expect(await detailOf(400, JSON.stringify({ message: long }))).toBe(`${'x'.repeat(200)}...`);
