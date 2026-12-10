@@ -122,6 +122,20 @@ describe('TransmissionClient', () => {
     expect((error as Error).message).not.toContain('hunter2');
   });
 
+  it('names the status when the daemon answers with an error status', async () => {
+    server.use(http.post(URL, () => new HttpResponse('boom', { status: 500 })));
+    await expect(createTransmissionClient(config).getTorrents(['name'])).rejects.toThrow(
+      /Transmission returned 500 .*unexpected HTTP status for torrent-get/,
+    );
+  });
+
+  it('rejects a body that is not JSON', async () => {
+    server.use(http.post(URL, () => new HttpResponse('<html>', { status: 200 })));
+    await expect(createTransmissionClient(config).getTorrents(['name'])).rejects.toThrow(
+      /response was not valid JSON/,
+    );
+  });
+
   it('turns a non-success result into an error', async () => {
     server.use(http.post(URL, () => HttpResponse.json({ result: 'no method name' })));
     await expect(createTransmissionClient(config).getTorrents(['name'])).rejects.toThrow(
