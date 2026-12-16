@@ -151,14 +151,6 @@ export function summarizeQueueRecord(record: QueueRecord): QueueSummary {
   });
 }
 
-// The four summaries below exist because a TypeScript interface does not
-// filter anything at runtime. The list tools used to return whatever
-// JSON.parse produced, which for these four record types is several times
-// what the declared interface admits to -- quality profiles carry every
-// known quality with its allowed flag, episode files carry a full mediaInfo
-// block, and history/blocklist records carry the whole embedded series.
-// Asserting the exact key set is how the tests pin that down.
-
 export { summarizeQualityProfile } from '../arr/shape.js';
 
 interface EpisodeFileSummary {
@@ -205,8 +197,6 @@ export function summarizeBlocklistRecord(record: BlocklistRecord): BlocklistSumm
   return summarizeArrBlocklistRecord(record, { seriesId: record.seriesId });
 }
 
-// A raw search returned 13 releases as ~64 KB (~5 KB each), and rejections are kept
-// verbatim because they are the exact reasons Sonarr declines a release.
 interface ReleaseSummary {
   rank: number;
   guid: string;

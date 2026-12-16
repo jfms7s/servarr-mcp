@@ -37,19 +37,7 @@ export function summarizeRelease(release: Release): ReleaseSummary {
   };
 }
 
-// prowlarr_list_indexers was the worst offender of the unshaped list tools:
-// its own description promised "protocol, priority and enabled state" while
-// it actually returned every indexer's fields[] and capabilities.categories[]
-// -- often 50+ categories each. categoryCount replaces the array, since the
-// count is the only part of it a caller acts on when choosing an indexer.
-//
-// prowlarr_get_indexer is shaped too (summarizeIndexerDetail): the same summary
-// plus each setting field as { name, value }, without the label/helpText/
-// selectOptions UI metadata that made up most of the record.
-// prowlarr_test_indexer round-trips a whole indexer object back to Prowlarr, so
-// its fields[] must survive untouched. That round-trip goes through
-// client.getIndexer directly and is unaffected by anything here; shaping the
-// client rather than the tools WOULD break it.
+// Shape in the tools, not the client: prowlarr_test_indexer round-trips fields[] untouched.
 
 interface IndexerSummary {
   id: number;

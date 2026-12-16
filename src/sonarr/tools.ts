@@ -283,7 +283,6 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
           .describe('Prevent import lists re-adding it (default false)'),
       },
       handler: async ({ seriesId, deleteFiles, confirmDeleteFiles, addImportListExclusion }) => {
-        // Guard against destructive operations without confirmation
         if (deleteFiles && !confirmDeleteFiles) {
           return wouldDeleteSeries(await client.getSeries(seriesId));
         }

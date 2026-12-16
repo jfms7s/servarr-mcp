@@ -5,16 +5,9 @@ import { withRequestSignal } from '../http/cancellation.js';
 import { describeError } from '../http/errors.js';
 import { annotationsFor, type ToolDefinition } from './types.js';
 
-// Read at runtime rather than imported: package.json sits outside rootDir
-// ("src"), so a JSON import would drag the build's rootDir up and nest the
-// output under dist/src. The relative path resolves from both src/mcp (tests)
-// and dist/mcp (the built server; the Dockerfile copies package.json to the
-// app root alongside dist/).
+// Read at runtime: package.json sits outside rootDir, so a JSON import would nest the output.
 const { version } = createRequire(import.meta.url)('../../package.json') as { version: string };
 
-// Backstop for a list a tool forgot to bound: past this a result either
-// exceeds the client's tool-result limit or fills the model's context, so an
-// error that says how to narrow the call is more useful than the data.
 const MAX_RESULT_CHARS = 50_000;
 
 export function toolResult(

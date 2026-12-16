@@ -44,12 +44,7 @@ export async function startHttp(
 ): Promise<HttpHandle> {
   const app = express();
 
-  // Deliberately before bearerAuth and deliberately contentless: a Kubernetes
-  // probe cannot present a token, and /mcp answers an unauthenticated request
-  // with 401, which a probe reads as a failing container. Reaching here proves
-  // the event loop is still serving, which is what a probe is for -- it says
-  // nothing about the arr instances, and must never report on them, since that
-  // would take the pod down for an outage outside it.
+  // Before bearerAuth and contentless: probes carry no token and must not report on the arr instances.
   app.get('/healthz', (_request, response) => {
     response.type('text/plain').send('ok');
   });
@@ -76,7 +71,7 @@ export async function startHttp(
   app.use('/mcp', bodyParserError);
 
   // `*` leaves the host out, so Node binds `::` (dual-stack) where IPv6 exists and falls back
-  // to 0.0.0.0 where it doesn't -- what the server did before the host became configurable.
+  // to 0.0.0.0 where it doesn't.
   const host = options.host ?? '127.0.0.1';
   const listener = host === '*' ? app.listen(options.port) : app.listen(options.port, host);
   await new Promise<void>((resolve, reject) => {

@@ -123,7 +123,6 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
       }) => {
         let movies = await client.listMovies({ refresh });
 
-        // Apply filters
         if (rootFolder) {
           movies = movies.filter((m) => isWithinRoot(m.path, rootFolder));
         }
@@ -374,7 +373,6 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
           .describe('Prevent lists re-adding it (default false)'),
       },
       handler: async ({ movieId, deleteFiles, confirmDeleteFiles, addImportExclusion }) => {
-        // Guard against destructive operations without confirmation
         if (deleteFiles && !confirmDeleteFiles) {
           const [movie, files] = await Promise.all([
             client.getMovie(movieId),

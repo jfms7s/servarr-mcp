@@ -37,8 +37,6 @@ export const PRODUCT_SETTINGS = [
   { id: 'sonarr', label: 'Sonarr', envPrefix: 'SONARR' },
   { id: 'radarr', label: 'Radarr', envPrefix: 'RADARR' },
   { id: 'prowlarr', label: 'Prowlarr', envPrefix: 'PROWLARR' },
-  // Overseerr and Jellyseerr merged into Seerr, which serves the same /api/v1. The module,
-  // its tools and its label keep the Overseerr name; the env accepts both spellings.
   { id: 'overseerr', label: 'Overseerr', envPrefix: 'SEERR', legacyEnvPrefix: 'OVERSEERR' },
   // Plays from Tautulli feed servarr_media_cleanup_report only; there are no tautulli_* tools.
   { id: 'tautulli', label: 'Tautulli', envPrefix: 'TAUTULLI', companionOf: ['radarr', 'sonarr'] },
@@ -245,15 +243,12 @@ function readPort(env: NodeJS.ProcessEnv): number {
 
 function readHost(env: NodeJS.ProcessEnv): string {
   // `*` means every interface, IPv4 and IPv6 (see startHttp).
-  // Loopback unless told otherwise: run from source, the HTTP transport should not be
-  // reachable from the LAN by accident. The image sets `*` so a Service can reach the pod.
   return env.SERVARR_MCP_HOST?.trim() || '127.0.0.1';
 }
 
 /**
- * A warning for a bearer token shorter than MIN_TOKEN_LENGTH, or undefined. A warning rather
- * than a startup failure so that an existing deployment with a shorter token keeps starting;
- * the message never echoes the token.
+ * A warning for a bearer token shorter than MIN_TOKEN_LENGTH, or undefined.
+ * The message never echoes the token.
  */
 export function weakTokenWarning(token: string | undefined): string | undefined {
   if (token === undefined || token.length >= MIN_TOKEN_LENGTH) return undefined;

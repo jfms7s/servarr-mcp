@@ -124,12 +124,7 @@ export function buildImportFiles<T extends ManualImportCandidateBase, F>(
   return { paths: selected, files };
 }
 
-// <prefix>_import_folder posts DownloadedMoviesScan / DownloadedEpisodesScan, whose importMode
-// is capitalised. The tool sends no download-client id, so Auto should be treated as Move. Move
-// takes the files out of the source folder (and the service may remove the emptied folder), which
-// breaks a torrent still seeding from it. Copy leaves the source but, like the other modes, can
-// replace an existing library file the service counts as an upgrade. So every importMode needs a
-// literal confirm: true, and without it the tool previews with the manual-import listing.
+// Every importMode needs confirm: true: Move breaks seeding torrents, Copy can replace library files.
 
 /** The confirm input of <prefix>_import_folder. */
 export function importFolderConfirmInput() {

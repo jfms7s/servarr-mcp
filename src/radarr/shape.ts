@@ -93,12 +93,6 @@ export function summarizeQueueRecord(record: QueueRecord): QueueSummary {
   return summarizeArrQueueRecord(record, { movieId: record.movieId });
 }
 
-// See the note on sonarr/shape.ts's list summaries: a TypeScript interface
-// filters nothing at runtime, so these tools returned the full upstream
-// record until now. Collections are the Radarr-only case -- the movies[]
-// array is kept but reduced to identity, since an upstream collection
-// carries a full Movie object per entry.
-
 export { summarizeQualityProfile } from '../arr/shape.js';
 
 interface MovieFileSummary {
@@ -165,8 +159,6 @@ export function summarizeCollection(collection: Collection): CollectionSummary {
   };
 }
 
-// Raw release payloads are ~5 KB each, and rejections are kept verbatim
-// because they are the exact reasons Radarr declines a release.
 interface ReleaseSummary {
   rank: number;
   guid: string;

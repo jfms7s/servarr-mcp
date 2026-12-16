@@ -1,6 +1,3 @@
-// History `data` maps are undocumented upstream and differ per product and
-// event type, so they are filtered by pattern rather than by an allow-list.
-
 /** Query parameters that carry credentials in indexer and tracker URLs. */
 const SECRET_PARAMS = new Set([
   'apikey',

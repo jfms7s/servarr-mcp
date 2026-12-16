@@ -1,8 +1,6 @@
 /**
  * Radarr and Sonarr do not move files inside the editor call: the editor (and a single-item PUT with
  * moveFiles) queues a BulkMove/Move command and returns at once, and the files move in the background.
- * The cap is kept to bound the blast radius of one failed background move (permissions, a full disk):
- * at most this many records end up pointing at the new root while their files stay at the old one.
  */
 export const MAX_MOVE_BATCH = 10;
 

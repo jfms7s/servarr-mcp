@@ -25,10 +25,7 @@ async function main(): Promise<void> {
     });
     console.error(`servarr-mcp: http transport listening on ${config.host}:${config.port}`);
 
-    // This process is PID 1 in a container, and the kernel applies no default
-    // signal disposition to PID 1 -- without these handlers SIGTERM is ignored
-    // outright and every pod rollout waits out the full termination grace
-    // period before being SIGKILLed.
+    // PID 1 gets no default signal handling, so SIGTERM needs explicit handlers.
     for (const signal of ['SIGTERM', 'SIGINT'] as const) {
       process.once(signal, () => {
         // Don't let a stuck connection hold the pod open for the whole grace

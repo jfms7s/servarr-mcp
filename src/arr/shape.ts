@@ -13,10 +13,6 @@ import type {
   UnmappedFolder,
 } from './types.js';
 
-// Lists pass { overview: false }: a plot summary is the bulk of a list row
-// (about 300 of 700 characters) and rarely what a list query is after.
-// Lookups, add and update keep it -- they are few rows, and the overview
-// helps pick the right title.
 export interface SummaryOptions {
   overview?: boolean;
 }
