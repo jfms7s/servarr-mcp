@@ -2,7 +2,7 @@ import express, { type ErrorRequestHandler } from 'express';
 import { NodeStreamableHTTPServerTransport } from '@modelcontextprotocol/node';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
-import { bearerAuth } from './auth.js';
+import { bearerAuth, tokenScopeOf, type TokenScope } from './auth.js';
 
 export async function startStdio(server: McpServer): Promise<void> {
   await server.connect(new StdioServerTransport());
@@ -38,9 +38,14 @@ interface HttpHandle {
   close(): Promise<void>;
 }
 
+/**
+ * Serves MCP over HTTP behind the bearer token(s). Each request gets a fresh server from
+ * `createMcpServer`, given the scope of the token it came with: `readonly` only for
+ * `readonlyToken`.
+ */
 export async function startHttp(
-  createMcpServer: () => McpServer,
-  options: { port: number; host?: string; token: string },
+  createMcpServer: (scope: TokenScope) => McpServer,
+  options: { port: number; host?: string; token: string; readonlyToken?: string },
 ): Promise<HttpHandle> {
   const app = express();
 
@@ -49,9 +54,10 @@ export async function startHttp(
     response.type('text/plain').send('ok');
   });
 
-  app.all('/mcp', bearerAuth(options.token), express.json(), (request, response) => {
+  const tokens = { full: options.token, readonly: options.readonlyToken };
+  app.all('/mcp', bearerAuth(tokens), express.json(), (request, response) => {
     void (async () => {
-      const server = createMcpServer();
+      const server = createMcpServer(tokenScopeOf(response));
       const transport = new NodeStreamableHTTPServerTransport({ sessionIdGenerator: undefined });
       response.on('close', () => {
         void transport.close();

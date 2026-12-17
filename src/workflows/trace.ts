@@ -107,6 +107,7 @@ export function createTraceTool(clients: TraceClients): ToolDefinition {
   return defineTool({
     name: 'servarr_trace_title',
     effect: 'read',
+    group: 'read',
     description:
       'Answer "where is X and what is stuck?" for one movie or series in one call: walks the ' +
       'Overseerr request, the Radarr/Sonarr record, its history (latest 10 events, redacted) ' +

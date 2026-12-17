@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { ArrApiError } from '../../src/http/errors.js';
 import { currentRequestSignal } from '../../src/http/cancellation.js';
+import { ALL_TOOLS } from '../../src/mcp/groups.js';
 import { createServer, toolResult } from '../../src/mcp/server.js';
 import { defineTool } from '../../src/mcp/types.js';
 import { buildTools } from '../../src/tools.js';
@@ -19,6 +20,7 @@ async function connect(tools: Parameters<typeof createServer>[0]) {
 const echoTool = defineTool({
   name: 'sonarr_echo',
   effect: 'read',
+  group: 'read',
   description: 'Echo a series id back',
   inputSchema: { seriesId: z.number().int().describe('Series id') },
   handler: async ({ seriesId }) => ({ seriesId }),
@@ -47,6 +49,7 @@ describe('createServer', () => {
     const deleteTool = defineTool({
       name: 'sonarr_delete_thing',
       effect: 'destructive',
+      group: 'destroy',
       description: 'Delete a thing',
       inputSchema: {},
       handler: async () => undefined,
@@ -73,6 +76,7 @@ describe('createServer', () => {
       defineTool({
         name: 'sonarr_void',
         effect: 'read',
+        group: 'read',
         description: 'Returns nothing',
         inputSchema: {},
         handler: async () => undefined,
@@ -87,6 +91,7 @@ describe('createServer', () => {
       defineTool({
         name: 'sonarr_boom',
         effect: 'read',
+        group: 'read',
         description: 'Always fails',
         inputSchema: {},
         handler: async () => {
@@ -115,6 +120,7 @@ describe('createServer', () => {
       defineTool({
         name: 'signal_probe',
         effect: 'read',
+        group: 'read',
         description: 'Records its signal',
         inputSchema: {},
         handler: async (_args, context) => {
@@ -155,6 +161,7 @@ describe('toolResult', () => {
       defineTool({
         name: 'sonarr_huge',
         effect: 'read',
+        group: 'read',
         description: 'Returns too much',
         inputSchema: {},
         handler: async () => ({ blob: 'x'.repeat(60_000) }),
@@ -176,6 +183,7 @@ describe('real tool schemas through createServer', () => {
     transport: 'stdio',
     host: '127.0.0.1',
     port: 3000,
+    toolSelection: ALL_TOOLS,
     sonarr: instance,
     radarr: instance,
     prowlarr: instance,

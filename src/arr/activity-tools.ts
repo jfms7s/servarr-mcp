@@ -18,6 +18,7 @@ export function createGetQueueTool<R, S>(
   return defineTool({
     name: `${prefix}_get_queue`,
     effect: 'read',
+    group: 'read',
     description:
       'List items currently downloading or awaiting import, with percent complete and any ' +
       'error messages. Use this to diagnose stuck or failed downloads.',
@@ -42,6 +43,7 @@ export function createDeleteQueueItemTool(
   return defineTool({
     name: `${prefix}_delete_queue_item`,
     effect: 'destructive',
+    group: 'destroy',
     description:
       'Destructive: remove an item from the download queue. Use removeFromClient to also ' +
       'request removal from the torrent/usenet client, and blocklist to prevent re-importing.',
@@ -75,6 +77,7 @@ export function createGetHistoryTool<R, S>(
   return defineTool({
     name: `${prefix}_get_history`,
     effect: 'read',
+    group: 'read',
     description: 'List history of download, import and grab events.',
     inputSchema: {
       ...page,
@@ -96,6 +99,7 @@ export function createGetBlocklistTool<R, S>(
   return defineTool({
     name: `${prefix}_get_blocklist`,
     effect: 'read',
+    group: 'read',
     description: 'List releases on the blocklist (failed imports or manually blocked).',
     inputSchema: { ...page },
     handler: async ({ page: pageNum, pageSize }) => {
@@ -113,6 +117,7 @@ export function createDeleteBlocklistItemTool(
   return defineTool({
     name: `${prefix}_delete_blocklist_item`,
     effect: 'destructive',
+    group: 'destroy',
     description: 'Destructive: remove a release from the blocklist.',
     inputSchema: {
       id: z.number().int().describe('Blocklist item id'),
@@ -133,6 +138,7 @@ export function createGetCommandTool(
   return defineTool({
     name: `${prefix}_get_command`,
     effect: 'read',
+    group: 'read',
     description:
       `Poll the status of a background command launched by ${prefix}_run_command or ${prefix}_import_folder, or the ` +
       `moveCommandId returned by ${moveTools.updateTool} and ${moveTools.bulkEditTool}.`,
@@ -152,6 +158,7 @@ export function createGrabReleaseTool(
   return defineTool({
     name: `${prefix}_grab_release`,
     effect: 'destructive',
+    group: 'add',
     description,
     inputSchema: {
       guid: z.string().min(1).describe(`Release guid from ${prefix}_search_releases`),

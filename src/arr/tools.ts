@@ -54,6 +54,7 @@ export function createArrCommonTools(
     defineTool({
       name: `${prefix}_list_options`,
       effect: 'read',
+      group: 'read',
       description:
         `List the ids and paths that ${addTool}, ${updateTool} and the bulk editor take, in one call: ` +
         `qualityProfiles (id, name, upgradeAllowed, cutoff), rootFolders where ${items} are stored ` +
@@ -77,6 +78,7 @@ export function createArrCommonTools(
     defineTool({
       name: `${prefix}_get_status`,
       effect: 'read',
+      group: 'read',
       description:
         `Get ${product} status in one call: system (version, branch, OS, Docker, start time), ` +
         `health (the health check warnings and errors about the installation) and disks (free and ` +
@@ -107,6 +109,7 @@ export function createUnmappedFoldersTool(
   return defineTool({
     name: `${prefix}_list_unmapped_folders`,
     effect: 'read',
+    group: 'read',
     description,
     inputSchema: {},
     handler: async () => {

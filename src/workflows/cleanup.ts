@@ -324,6 +324,7 @@ export function createCleanupReportTool(clients: CleanupClients): ToolDefinition
   return defineTool({
     name: 'servarr_media_cleanup_report',
     effect: 'read',
+    group: 'read',
     description:
       'Answer "what can I delete to free space?": movies and shows in Plex that nobody has played ' +
       'within unwatchedDays (or ever), joined to their Radarr movie or Sonarr series, ranked by ' +

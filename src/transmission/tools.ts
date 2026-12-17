@@ -58,6 +58,7 @@ export function createTransmissionTools(client: TransmissionClient): ToolDefinit
     defineTool({
       name: 'transmission_list_torrents',
       effect: 'read',
+      group: 'read',
       description:
         'List Transmission torrents: hash, name, status, percentDone, peersConnected, stalled, ' +
         'error/errorString (a tracker error, or a local one such as a full disk), uploadRatio and ' +
@@ -98,6 +99,7 @@ export function createTransmissionTools(client: TransmissionClient): ToolDefinit
     defineTool({
       name: 'transmission_get_torrent',
       effect: 'read',
+      group: 'read',
       description:
         'Get one torrent by hash: everything transmission_list_torrents shows plus download ' +
         'directory, labels, dates and each tracker with its last announce result. This is where ' +
@@ -109,6 +111,7 @@ export function createTransmissionTools(client: TransmissionClient): ToolDefinit
     defineTool({
       name: 'transmission_control_torrents',
       effect: 'write',
+      group: 'manage',
       description:
         'Start, stop, verify or reannounce torrents by hash. start queues like the UI; start_now ' +
         'skips the queue. Nothing is deleted. Unknown hashes fail the whole call before anything runs.',
@@ -135,6 +138,7 @@ export function createTransmissionTools(client: TransmissionClient): ToolDefinit
     defineTool({
       name: 'transmission_remove_torrent',
       effect: 'destructive',
+      group: 'destroy',
       description:
         'Remove one torrent from Transmission. Without confirm: true nothing is removed and the ' +
         'torrent is returned as a preview. deleteData: true also deletes the downloaded files from ' +

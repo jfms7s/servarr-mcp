@@ -1,28 +1,40 @@
 #!/usr/bin/env node
-import { ConfigError, loadConfig, weakTokenWarning } from './config.js';
+import { ConfigError, loadConfig, weakTokenWarning, type ServarrConfig } from './config.js';
 import { createServer } from './mcp/server.js';
 import { startHttp, startStdio } from './mcp/transport.js';
 import { PRODUCTS } from './products.js';
-import { buildTools } from './tools.js';
+import { describeSelection } from './mcp/groups.js';
+import { buildToolSets, type ToolSets } from './tools.js';
 
 async function main(): Promise<void> {
   const config = loadConfig();
-  const tools = buildTools(config);
-
-  const enabled = PRODUCTS.filter((product) => config[product.id]).map((product) => product.label);
+  const tools = buildToolSets(config);
+  if (tools.full.length === 0)
+    throw new ConfigError(
+      `SERVARR_MCP_TOOL_GROUPS/SERVARR_MCP_READ_ONLY leave none of the ${tools.available} tools (${describeSelection(config.toolSelection)})`,
+    );
 
   // stdout carries the MCP protocol on the stdio transport, so log to stderr.
-  console.error(`servarr-mcp: ${tools.length} tools from ${enabled.join(', ')}`);
+  console.error(`servarr-mcp: ${startupSummary(config, tools)}`);
 
   if (config.transport === 'http') {
-    const warning = weakTokenWarning(config.token);
-    if (warning) console.error(`servarr-mcp: warning: ${warning}`);
+    for (const [token, variable] of [
+      [config.token, 'SERVARR_MCP_TOKEN'],
+      [config.readonlyToken, 'SERVARR_MCP_TOKEN_READONLY'],
+    ] as const) {
+      const warning = weakTokenWarning(token, variable);
+      if (warning) console.error(`servarr-mcp: warning: ${warning}`);
+    }
 
-    const http = await startHttp(() => createServer(tools), {
-      port: config.port,
-      host: config.host,
-      token: config.token,
-    });
+    const http = await startHttp(
+      (scope) => createServer(scope === 'full' ? tools.full : tools.readOnly),
+      {
+        port: config.port,
+        host: config.host,
+        token: config.token,
+        readonlyToken: config.readonlyToken,
+      },
+    );
     console.error(`servarr-mcp: http transport listening on ${config.host}:${config.port}`);
 
     // PID 1 gets no default signal handling, so SIGTERM needs explicit handlers.
@@ -42,8 +54,20 @@ async function main(): Promise<void> {
       });
     }
   } else {
-    await startStdio(createServer(tools));
+    await startStdio(createServer(tools.full));
   }
+}
+
+function startupSummary(config: ServarrConfig, tools: ToolSets): string {
+  const enabled = PRODUCTS.filter((product) => config[product.id]).map((product) => product.label);
+  const readonlyToken =
+    config.transport === 'http' && config.readonlyToken
+      ? `; read-only token: ${tools.readOnly.length} tools`
+      : '';
+  return (
+    `${tools.full.length} of ${tools.available} tools from ${enabled.join(', ')} ` +
+    `(${describeSelection(config.toolSelection)})${readonlyToken}`
+  );
 }
 
 main().catch((error: unknown) => {

@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
+import { ALL_TOOLS } from '../src/mcp/groups.js';
 import type { ServarrConfig } from '../src/config.js';
 import { annotationsFor } from '../src/mcp/types.js';
 import { buildTools } from '../src/tools.js';
 
 const instance = { baseUrl: 'http://localhost', apiKey: 'k' };
-const base: ServarrConfig = { transport: 'stdio', port: 3000, host: '127.0.0.1' };
+const base: ServarrConfig = {
+  transport: 'stdio',
+  port: 3000,
+  host: '127.0.0.1',
+  toolSelection: ALL_TOOLS,
+};
 
 describe('buildTools', () => {
   it('registers only the configured products', () => {

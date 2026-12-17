@@ -126,6 +126,7 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
     defineTool({
       name: 'sonarr_list_series',
       effect: 'read',
+      group: 'read',
       description:
         'List TV series in the Sonarr library with optional filters. Results are returned ' +
         'as { totalMatched, offset, limit, series } so pagination is visible. Default limit is 50 ' +
@@ -196,6 +197,7 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
     defineTool({
       name: 'sonarr_get_series',
       effect: 'read',
+      group: 'read',
       description:
         'Get one Sonarr series: the list summary plus every season (monitored, file and episode counts), ' +
         'root folder, season-folder setting and added date. full=true returns the raw Sonarr record.',
@@ -215,6 +217,7 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
     defineTool({
       name: 'sonarr_lookup_series',
       effect: 'read',
+      group: 'read',
       description:
         'Search TheTVDB for series matching a search term. Use this to find the tvdbId ' +
         'needed by sonarr_add_series. Does not modify the library.',
@@ -225,6 +228,7 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
     defineTool({
       name: 'sonarr_add_series',
       effect: 'write',
+      group: 'add',
       description:
         'Add a new series to Sonarr. Get tvdbId from sonarr_lookup_series, qualityProfileId ' +
         'and rootFolderPath from sonarr_list_options. ' +
@@ -266,6 +270,7 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
     defineTool({
       name: 'sonarr_delete_series',
       effect: 'destructive',
+      group: 'destroy',
       description:
         'Remove a series from Sonarr. ' +
         'When deleteFiles=true without confirmDeleteFiles=true, returns what would be deleted as a safety check. ' +
@@ -300,6 +305,7 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
     defineTool({
       name: 'sonarr_run_command',
       effect: 'write',
+      group: 'add',
       description:
         'Trigger a Sonarr background command, for example searching for a series or ' +
         'rescanning its folder. Returns a command id; poll it with sonarr_get_command. ' +
@@ -327,6 +333,7 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
     defineTool({
       name: 'sonarr_get_calendar',
       effect: 'read',
+      group: 'read',
       description:
         'List episodes airing in a date range. Pass start and end for a predictable ' +
         'window; if they are omitted Sonarr chooses its own short range around today. ' +
@@ -343,6 +350,7 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
     defineTool({
       name: 'sonarr_update_series',
       effect: 'destructive',
+      group: 'manage',
       description:
         'Update a series, changing only the provided fields (monitored, qualityProfileId, ' +
         'seasonFolder, tags, rootFolderPath, seriesType). When rootFolderPath is provided, ' +
@@ -425,6 +433,7 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
     defineTool({
       name: 'sonarr_list_episodes',
       effect: 'read',
+      group: 'read',
       description:
         'List episodes for a series or season, summarised with file state and air dates. ' +
         'Omit seasonNumber to list all seasons. Results are returned as { totalMatched, offset, limit, episodes }; ' +
@@ -458,6 +467,7 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
     defineTool({
       name: 'sonarr_get_episode',
       effect: 'read',
+      group: 'read',
       description:
         'Get one Sonarr episode: the list summary plus its file (id, relative path, size, quality) when it has one. ' +
         'full=true returns the raw Sonarr record.',
@@ -477,6 +487,7 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
     defineTool({
       name: 'sonarr_monitor_episodes',
       effect: 'write',
+      group: 'manage',
       description: 'Set the monitored state for one or more episodes.',
       inputSchema: {
         episodeIds: z.array(z.number().int()).min(1).describe('Episode ids to update'),
@@ -491,6 +502,7 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
     defineTool({
       name: 'sonarr_list_episode_files',
       effect: 'read',
+      group: 'read',
       description:
         'List episode files (downloaded episodes) for a series. Results are returned as ' +
         '{ totalMatched, offset, limit, files }; default limit is 100 (pass limit and offset for other ranges).',
@@ -510,6 +522,7 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
     defineTool({
       name: 'sonarr_delete_episode_file',
       effect: 'destructive',
+      group: 'destroy',
       description:
         'Destructive: permanently delete an episode file on disk and its record. ' +
         'Without confirm=true, deletes nothing and returns the file that would be deleted as a safety check.',
@@ -553,6 +566,7 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
     defineTool({
       name: 'sonarr_get_wanted_missing',
       effect: 'read',
+      group: 'read',
       description:
         'List wanted but missing episodes (not downloaded yet). Rows omit the plot overview.',
       inputSchema: { ...page },
@@ -572,6 +586,7 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
     defineTool({
       name: 'sonarr_get_wanted_cutoff',
       effect: 'read',
+      group: 'read',
       description:
         "List episodes whose file is below the quality profile's cutoff (upgrades Sonarr still looks for). " +
         'Each row adds currentQuality, the quality of the file on disk. Rows omit the plot overview.',
@@ -613,6 +628,7 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
     defineTool({
       name: 'sonarr_search_releases',
       effect: 'read',
+      group: 'read',
       description:
         "Run a live interactive search across indexers for episode or season releases (can take several seconds). Results are in Sonarr's preference order with rank. Rejections are Sonarr's verbatim reasons for not choosing a release automatically. Use guid + indexerId with sonarr_grab_release.",
       inputSchema: {
@@ -655,6 +671,7 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
     defineTool({
       name: 'sonarr_bulk_edit_series',
       effect: 'destructive',
+      group: 'manage',
       description:
         'Bulk edit multiple series at once. Only fields explicitly provided are updated; ' +
         'omitted fields are not changed. Supports changing root folder, quality profile, series type, ' +
@@ -738,6 +755,7 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
     defineTool({
       name: 'sonarr_get_rename_preview',
       effect: 'read',
+      group: 'read',
       description:
         'Preview how Sonarr will rename episode files for a series or season without actually ' +
         'running the rename. Useful for verifying your naming rules are working correctly. ' +
@@ -761,6 +779,7 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
     defineTool({
       name: 'sonarr_find_duplicate_series',
       effect: 'read',
+      group: 'read',
       description:
         'Find potential duplicate series in the library. Detects series with the same tvdbId ' +
         '(exact duplicate) and different series (distinct tvdbIds) with the same normalized title + year ' +

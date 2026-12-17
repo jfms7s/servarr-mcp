@@ -87,8 +87,31 @@ The server reads configuration from environment variables. Each product is **ind
 | `SERVARR_MCP_PORT` | `3000` | No | Port for HTTP transport (default `3000`) |
 | `SERVARR_MCP_HOST` | `*` | No | Address the HTTP transport binds to: an IP address, or `*` for every interface, IPv4 and IPv6 (default `127.0.0.1`; the Docker image sets `*`) |
 | `SERVARR_MCP_TOKEN` | output of `openssl rand -hex 32` | Required if transport is `http` | Bearer token for HTTP client authentication. Use at least 32 characters; a shorter token still works but logs a warning at startup |
+| `SERVARR_MCP_TOKEN_READONLY` | output of `openssl rand -hex 32` | No | A second bearer token, HTTP only. A request with it sees only the read tools (`readOnlyHint: true`) of the tools the server registers, never more than `SERVARR_MCP_TOKEN` sees. Must differ from `SERVARR_MCP_TOKEN`; the same 32-character warning applies. Unset means one token, as before |
+| `SERVARR_MCP_TOOL_GROUPS` | `*:read,*:add,overseerr:*` | No | Which tool groups to register, as a comma list of `<product>:<group>`; `*` matches any product or group (see [Tool groups](#tool-groups)). Default: every tool. An unknown product or group fails startup |
+| `SERVARR_MCP_READ_ONLY` | `true` | No | `true` registers only tools that change nothing, on every transport, whatever `SERVARR_MCP_TOOL_GROUPS` says. `true` or `false` (default `false`); anything else fails startup |
 
 Each `*_URL` must start with `http://` or `https://` and carry no credentials, query string or fragment; the server refuses to start otherwise. `SERVARR_MCP_PORT` must be a plain integer.
+
+### Tool groups
+
+Every tool belongs to one product and one group, and `SERVARR_MCP_TOOL_GROUPS` picks which product/group pairs get registered:
+
+| Group | What is in it |
+|---|---|
+| `read` | Every tool that changes nothing: lists, lookups, release and indexer searches, reports |
+| `add` | Bringing something in: `*_add_*`, `sonarr_grab_release` / `radarr_grab_release`, `*_run_command`, `prowlarr_test_indexer`, `overseerr_create_request`, `overseerr_retry_request` |
+| `manage` | Changing what is there: `*_update_*`, `*_bulk_edit_*`, `*_import_folder`, `*_manual_import`, `sonarr_monitor_episodes`, `overseerr_update_request_status`, `transmission_control_torrents` |
+| `destroy` | Deleting: every `*_delete_*`, and `transmission_remove_torrent` |
+| `grab` | Prowlarr only: `prowlarr_grab_release`, which sends a release to a download client without going through Sonarr or Radarr |
+
+The products are `sonarr`, `radarr`, `prowlarr`, `overseerr`, `transmission`, and `servarr` for the cross-product tools (`servarr_trace_title`, `servarr_media_cleanup_report`). Examples:
+
+- `*:read,*:add,*:manage,overseerr:destroy`: everything but the Sonarr, Radarr and Transmission deletes and Prowlarr's direct grab. A sensible setting for a general-purpose client.
+- `*:read`: the same tools as `SERVARR_MCP_READ_ONLY=true`.
+- `sonarr:*,servarr:read`: Sonarr only, plus the cross-product reports.
+
+Only configured products have tools to register, so naming an unconfigured product is not an error; a selection that leaves no tool at all fails startup. The startup log shows what was kept, for example `servarr-mcp: 88 of 98 tools from Sonarr, … (groups: *:read,*:add,*:manage,overseerr:destroy, read-only: false)`.
 
 **Self-signed or private-CA certificates.** If an arr serves HTTPS with a certificate your system doesn't trust, mount the CA certificate and set `NODE_EXTRA_CA_CERTS=/path/to/ca.pem` (in a container, mount the file and set the variable in its environment). Never set `NODE_TLS_REJECT_UNAUTHORIZED=0`: it turns off certificate checks for every connection, including the ones carrying your API keys.
 
@@ -200,7 +223,7 @@ docker run --rm -p 3000:3000 \
   ghcr.io/jfms7s/servarr-mcp:latest
 ```
 
-Run from source, the server listens on `127.0.0.1` unless `SERVARR_MCP_HOST` says otherwise, so set `SERVARR_MCP_HOST='*'` (every interface) or a specific address to reach it from another machine. The Docker image sets `SERVARR_MCP_HOST=*`, so a container listens on all of its interfaces, IPv4 and IPv6, as before. Either way it is authenticated with a single bearer token. Control which interfaces can reach it using your container networking, firewall, or reverse proxy configuration.
+Run from source, the server listens on `127.0.0.1` unless `SERVARR_MCP_HOST` says otherwise, so set `SERVARR_MCP_HOST='*'` (every interface) or a specific address to reach it from another machine. The Docker image sets `SERVARR_MCP_HOST=*`, so a container listens on all of its interfaces, IPv4 and IPv6, as before. Either way it is authenticated with a bearer token: `SERVARR_MCP_TOKEN`, plus `SERVARR_MCP_TOKEN_READONLY` for clients that only need to read. Control which interfaces can reach it using your container networking, firewall, or reverse proxy configuration.
 
 Two routes are served:
 
@@ -220,6 +243,11 @@ Two routes are served:
 3. On a trusted LAN only
 
 A compromised bearer token gives an attacker complete control to delete your library. Use HTTP only in environments you fully control.
+
+Narrow what a token can do:
+
+- Give clients that only need to look things up `SERVARR_MCP_TOKEN_READONLY` instead of the full token. Such a request is served only the read tools; a write or delete tool is unknown to it.
+- Set `SERVARR_MCP_TOOL_GROUPS` (for example `*:read,*:add,*:manage,overseerr:destroy`) so the deletes and Prowlarr's direct grab are not registered at all, or `SERVARR_MCP_READ_ONLY=true` for a server that can change nothing. Both apply to every client of the server, stdio included.
 
 ## Tools
 

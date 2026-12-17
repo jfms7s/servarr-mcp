@@ -398,3 +398,112 @@ describe('loadConfig', () => {
     });
   });
 });
+
+describe('tool selection and the read-only token', () => {
+  it('selects every tool when neither variable is set', () => {
+    expect(loadConfig({ ...base }).toolSelection).toEqual({
+      readOnly: false,
+      groups: [{ product: '*', group: '*' }],
+    });
+  });
+
+  it('reads SERVARR_MCP_READ_ONLY as true or false', () => {
+    expect(loadConfig({ ...base, SERVARR_MCP_READ_ONLY: 'true' }).toolSelection.readOnly).toBe(
+      true,
+    );
+    expect(loadConfig({ ...base, SERVARR_MCP_READ_ONLY: ' false ' }).toolSelection.readOnly).toBe(
+      false,
+    );
+    expect(loadConfig({ ...base, SERVARR_MCP_READ_ONLY: ' ' }).toolSelection.readOnly).toBe(false);
+  });
+
+  it('rejects any other SERVARR_MCP_READ_ONLY value', () => {
+    for (const value of ['yes', '1', 'TRUE']) {
+      expect(() => loadConfig({ ...base, SERVARR_MCP_READ_ONLY: value }), value).toThrow(
+        new ConfigError(`SERVARR_MCP_READ_ONLY must be true or false (got: ${value})`),
+      );
+    }
+  });
+
+  it('parses SERVARR_MCP_TOOL_GROUPS, servarr included', () => {
+    const config = loadConfig({
+      ...base,
+      SERVARR_MCP_TOOL_GROUPS: 'sonarr:read,*:add,servarr:read,transmission:destroy',
+    });
+    expect(config.toolSelection.groups).toEqual([
+      { product: 'sonarr', group: 'read' },
+      { product: '*', group: 'add' },
+      { product: 'servarr', group: 'read' },
+      { product: 'transmission', group: 'destroy' },
+    ]);
+  });
+
+  it('rejects an unknown group with a ConfigError naming it', () => {
+    expect(() =>
+      loadConfig({ ...base, SERVARR_MCP_TOOL_GROUPS: 'sonarr:read,sonarr:nuke' }),
+    ).toThrow(
+      new ConfigError(
+        'SERVARR_MCP_TOOL_GROUPS: unknown group "nuke" in "sonarr:nuke" (one of read, add, manage, destroy, grab)',
+      ),
+    );
+  });
+
+  it('rejects an unknown product, including Tautulli, which has no tools of its own', () => {
+    for (const entry of ['lidarr:read', 'tautulli:read']) {
+      expect(() => loadConfig({ ...base, SERVARR_MCP_TOOL_GROUPS: entry }), entry).toThrow(
+        /^SERVARR_MCP_TOOL_GROUPS: unknown product ".+" in ".+" \(one of sonarr, radarr, prowlarr, overseerr, transmission, servarr\)$/,
+      );
+    }
+  });
+
+  it('reads an optional SERVARR_MCP_TOKEN_READONLY', () => {
+    const config = loadConfig({
+      ...base,
+      SERVARR_MCP_TRANSPORT: 'http',
+      SERVARR_MCP_TOKEN: 'full-token',
+      SERVARR_MCP_TOKEN_READONLY: ' read-token ',
+    });
+    expect(config.readonlyToken).toBe('read-token');
+    expect(
+      'readonlyToken' in
+        loadConfig({ ...base, SERVARR_MCP_TRANSPORT: 'http', SERVARR_MCP_TOKEN: 'full-token' }),
+    ).toBe(false);
+    expect(
+      'readonlyToken' in
+        loadConfig({
+          ...base,
+          SERVARR_MCP_TRANSPORT: 'http',
+          SERVARR_MCP_TOKEN: 'full-token',
+          SERVARR_MCP_TOKEN_READONLY: ' ',
+        }),
+    ).toBe(false);
+  });
+
+  it('rejects a read-only token equal to the full one, without echoing either', () => {
+    let message = '';
+    try {
+      loadConfig({
+        ...base,
+        SERVARR_MCP_TRANSPORT: 'http',
+        SERVARR_MCP_TOKEN: 'same-token',
+        SERVARR_MCP_TOKEN_READONLY: ' same-token ',
+      });
+    } catch (error) {
+      expect(error).toBeInstanceOf(ConfigError);
+      message = (error as Error).message;
+    }
+    expect(message).toBe('SERVARR_MCP_TOKEN_READONLY must differ from SERVARR_MCP_TOKEN');
+  });
+
+  it('still requires the full token over HTTP when only the read-only one is set', () => {
+    expect(() =>
+      loadConfig({ ...base, SERVARR_MCP_TRANSPORT: 'http', SERVARR_MCP_TOKEN_READONLY: 'r' }),
+    ).toThrow(/SERVARR_MCP_TOKEN is required/);
+  });
+
+  it('names the read-only token in its weak-token warning', () => {
+    expect(weakTokenWarning('short', 'SERVARR_MCP_TOKEN_READONLY')).toMatch(
+      /^SERVARR_MCP_TOKEN_READONLY is 5 characters/,
+    );
+  });
+});
