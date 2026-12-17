@@ -75,6 +75,7 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
     defineTool({
       name: 'radarr_list_movies',
       effect: 'read',
+      group: 'read',
       description:
         'List movies in Radarr with optional filtering and pagination. ' +
         'Results are returned as { totalMatched, offset, limit, movies } so pagination is visible. Default limit is 50 ' +
@@ -161,6 +162,7 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
     defineTool({
       name: 'radarr_get_movie',
       effect: 'read',
+      group: 'read',
       description:
         'Get one Radarr movie: the list summary plus root folder, added date, minimum availability and ' +
         'its file (id, relative path, size, quality) when it has one. full=true returns the raw Radarr record.',
@@ -180,6 +182,7 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
     defineTool({
       name: 'radarr_lookup_movie',
       effect: 'read',
+      group: 'read',
       description:
         'Search TMDB for movies matching a search term. Use this to find the tmdbId needed ' +
         'by radarr_add_movie. Does not modify the library.',
@@ -190,6 +193,7 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
     defineTool({
       name: 'radarr_add_movie',
       effect: 'write',
+      group: 'add',
       description:
         'Add a new movie to Radarr. Get tmdbId from radarr_lookup_movie, qualityProfileId ' +
         'and rootFolderPath from radarr_list_options. ' +
@@ -225,6 +229,7 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
     defineTool({
       name: 'radarr_update_movie',
       effect: 'destructive',
+      group: 'manage',
       description:
         'Update a movie, changing only the provided fields (monitored, qualityProfileId, ' +
         'minimumAvailability, rootFolderPath, tags). All other fields are read from the current record. ' +
@@ -291,6 +296,7 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
     defineTool({
       name: 'radarr_bulk_edit_movies',
       effect: 'destructive',
+      group: 'manage',
       description:
         'Bulk-edit multiple movies with a single API call. ' +
         'Only provided fields are sent to the API, others are left unchanged. ' +
@@ -356,6 +362,7 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
     defineTool({
       name: 'radarr_delete_movie',
       effect: 'destructive',
+      group: 'destroy',
       description:
         'Remove a movie from Radarr. ' +
         'When deleteFiles=true without confirmDeleteFiles=true, returns what would be deleted as a safety check. ' +
@@ -402,6 +409,7 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
     defineTool({
       name: 'radarr_list_movie_files',
       effect: 'read',
+      group: 'read',
       description:
         'List downloaded movie files for a movie. Shows file path, size, and quality information.',
       inputSchema: { movieId: z.number().int().describe('Radarr movie id') },
@@ -412,6 +420,7 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
     defineTool({
       name: 'radarr_delete_movie_file',
       effect: 'destructive',
+      group: 'destroy',
       description:
         'Destructive: permanently delete a movie file on disk and its record. ' +
         'Without confirm=true, deletes nothing and returns the file that would be deleted as a safety check.',
@@ -445,6 +454,7 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
     defineTool({
       name: 'radarr_get_calendar',
       effect: 'read',
+      group: 'read',
       description:
         'List movies with releases in a date range. Pass start and end for a predictable ' +
         'window; if they are omitted Radarr chooses its own short range around today. ' +
@@ -474,6 +484,7 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
     defineTool({
       name: 'radarr_get_wanted_missing',
       effect: 'read',
+      group: 'read',
       description:
         'List wanted but missing movies (monitored but not downloaded yet). Rows omit the plot overview.',
       inputSchema: { ...page },
@@ -489,6 +500,7 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
     defineTool({
       name: 'radarr_get_wanted_cutoff',
       effect: 'read',
+      group: 'read',
       description:
         "List movies whose file is below the quality profile's cutoff (upgrades Radarr still looks for). " +
         'Each row adds currentQuality, the quality of the file on disk. Rows omit the plot overview.',
@@ -512,6 +524,7 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
     defineTool({
       name: 'radarr_list_collections',
       effect: 'read',
+      group: 'read',
       description: 'List all movie collections defined in Radarr.',
       inputSchema: {},
       handler: async () => (await client.listCollections()).map(summarizeCollection),
@@ -520,6 +533,7 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
     defineTool({
       name: 'radarr_run_command',
       effect: 'write',
+      group: 'add',
       description:
         'Trigger a Radarr background command, for example searching for a movie or rescanning ' +
         'its folder. Returns a command id; poll it with radarr_get_command. ' +
@@ -547,6 +561,7 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
     defineTool({
       name: 'radarr_search_releases',
       effect: 'read',
+      group: 'read',
       description:
         'Search for releases to download a movie. Runs a live interactive search across indexers ' +
         "(can take several seconds); results are in Radarr's preference order with `rank`. " +
@@ -598,6 +613,7 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
     defineTool({
       name: 'radarr_get_rename_preview',
       effect: 'read',
+      group: 'read',
       description:
         'Preview how files would be renamed without actually renaming them. ' +
         'At most 100 previews are returned; `total` gives the full count. ' +
@@ -613,6 +629,7 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
     defineTool({
       name: 'radarr_find_duplicate_movies',
       effect: 'read',
+      group: 'read',
       description:
         'Find movies that appear to be the same film in more than one place. ' +
         'Reports exact duplicates (same tmdbId) and misplaced copies (same title+year under different root folders). ' +

@@ -12,6 +12,8 @@ import { randomBytes } from 'node:crypto';
 import net from 'node:net';
 
 const EXPECTED_TOOLS = 97;
+// The read tools of those, all a SERVARR_MCP_TOKEN_READONLY request sees.
+const EXPECTED_READ_ONLY_TOOLS = 63;
 const [mode, image] = process.argv.slice(2);
 if (mode !== 'dist' && !(mode === 'docker' && image)) {
   console.error('usage: smoke.mjs dist | smoke.mjs docker <image>');
@@ -111,10 +113,20 @@ async function main() {
     expectExit({ ...products, SERVARR_MCP_TRANSPORT: 'http' }, 2),
   );
 
+  await check('exits 2 for an unknown tool group', () =>
+    expectExit({ ...products, SERVARR_MCP_TOOL_GROUPS: 'sonarr:nuke' }, 2),
+  );
+
   const token = randomBytes(20).toString('hex');
+  const readonlyToken = randomBytes(20).toString('hex');
   const port = await freePort();
   const server = start(
-    { ...products, SERVARR_MCP_TRANSPORT: 'http', SERVARR_MCP_TOKEN: token },
+    {
+      ...products,
+      SERVARR_MCP_TRANSPORT: 'http',
+      SERVARR_MCP_TOKEN: token,
+      SERVARR_MCP_TOKEN_READONLY: readonlyToken,
+    },
     port,
   );
   let stderr = '';
@@ -156,8 +168,8 @@ async function main() {
       expectEqual((await listTools({})).status, 401, 'status');
     });
 
-    await check(`lists ${EXPECTED_TOOLS} tools with the token`, async () => {
-      const response = await listTools({ Authorization: `Bearer ${token}` });
+    const toolsWith = async (bearer) => {
+      const response = await listTools({ Authorization: `Bearer ${bearer}` });
       expectEqual(response.status, 200, 'status');
       const text = await response.text();
       const json = (response.headers.get('content-type') ?? '').includes('text/event-stream')
@@ -168,8 +180,26 @@ async function main() {
         : text;
       const tools = JSON.parse(json ?? 'null')?.result?.tools;
       if (!Array.isArray(tools)) throw new Error(`no result.tools in ${text.slice(0, 300)}`);
-      expectEqual(tools.length, EXPECTED_TOOLS, 'tool count');
+      return tools;
+    };
+
+    await check(`lists ${EXPECTED_TOOLS} tools with the token`, async () => {
+      expectEqual((await toolsWith(token)).length, EXPECTED_TOOLS, 'tool count');
     });
+
+    await check(
+      `lists ${EXPECTED_READ_ONLY_TOOLS} read-only tools with the read-only token`,
+      async () => {
+        const tools = await toolsWith(readonlyToken);
+        expectEqual(tools.length, EXPECTED_READ_ONLY_TOOLS, 'tool count');
+        const writers = tools.filter((tool) => tool.annotations?.readOnlyHint !== true);
+        expectEqual(
+          writers.map((tool) => tool.name).join(', '),
+          '',
+          'tools that are not read-only',
+        );
+      },
+    );
 
     await check('exits 0 within 6 s of SIGTERM', async () => {
       const stoppedAt = Date.now();

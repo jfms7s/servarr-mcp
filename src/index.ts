@@ -1,28 +1,29 @@
 #!/usr/bin/env node
-import { ConfigError, loadConfig, weakTokenWarning } from './config.js';
+import { ConfigError, loadConfig } from './config.js';
 import { createServer } from './mcp/server.js';
 import { startHttp, startStdio } from './mcp/transport.js';
-import { PRODUCTS } from './products.js';
-import { buildTools } from './tools.js';
+import { startupReport } from './startup.js';
+import { buildToolSets } from './tools.js';
 
 async function main(): Promise<void> {
   const config = loadConfig();
-  const tools = buildTools(config);
-
-  const enabled = PRODUCTS.filter((product) => config[product.id]).map((product) => product.label);
+  const tools = buildToolSets(config);
+  const report = startupReport(config, tools);
 
   // stdout carries the MCP protocol on the stdio transport, so log to stderr.
-  console.error(`servarr-mcp: ${tools.length} tools from ${enabled.join(', ')}`);
+  console.error(`servarr-mcp: ${report.summary}`);
+  for (const warning of report.warnings) console.error(`servarr-mcp: warning: ${warning}`);
 
   if (config.transport === 'http') {
-    const warning = weakTokenWarning(config.token);
-    if (warning) console.error(`servarr-mcp: warning: ${warning}`);
-
-    const http = await startHttp(() => createServer(tools), {
-      port: config.port,
-      host: config.host,
-      token: config.token,
-    });
+    const http = await startHttp(
+      (scope) => createServer(scope === 'full' ? tools.full : tools.readOnly),
+      {
+        port: config.port,
+        host: config.host,
+        token: config.token,
+        readonlyToken: config.readonlyToken,
+      },
+    );
     console.error(`servarr-mcp: http transport listening on ${config.host}:${config.port}`);
 
     // PID 1 gets no default signal handling, so SIGTERM needs explicit handlers.
@@ -42,7 +43,7 @@ async function main(): Promise<void> {
       });
     }
   } else {
-    await startStdio(createServer(tools));
+    await startStdio(createServer(tools.full));
   }
 }
 

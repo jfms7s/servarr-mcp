@@ -1,14 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { z } from 'zod';
+import { ALL_TOOLS } from '../../src/mcp/groups.js';
 import { createServer } from '../../src/mcp/server.js';
 import { defineTool } from '../../src/mcp/types.js';
 import { startHttp } from '../../src/mcp/transport.js';
+import { buildToolSets } from '../../src/tools.js';
 import type { McpServer } from '@modelcontextprotocol/server';
 
 const testTool = defineTool({
   name: 'test_echo',
   effect: 'read',
+  group: 'read',
   description: 'Echo input back',
   inputSchema: { text: z.string().describe('Text to echo') },
   handler: async ({ text }) => ({ text }),
@@ -194,5 +197,81 @@ describe('startHttp integration', () => {
     expect(response.status).toBe(500);
     expect(errors).toHaveBeenCalledWith('servarr-mcp: /mcp request failed:', expect.any(Error));
     errors.mockRestore();
+  });
+});
+
+describe('startHttp with a read-only token', () => {
+  const instance = { baseUrl: 'http://127.0.0.1:1', apiKey: 'k' };
+  const sets = buildToolSets({
+    transport: 'http',
+    token: 'full-token-full-token',
+    port: 0,
+    host: '127.0.0.1',
+    toolSelection: ALL_TOOLS,
+    sonarr: instance,
+    radarr: instance,
+    prowlarr: instance,
+    overseerr: instance,
+    transmission: { baseUrl: 'http://127.0.0.1:1', apiKey: '' },
+  });
+  let handle: Awaited<ReturnType<typeof startHttp>> | null = null;
+  let client: Client | null = null;
+
+  afterEach(async () => {
+    await client?.close();
+    client = null;
+    await handle?.close();
+    handle = null;
+  });
+
+  async function connect(token: string): Promise<Client> {
+    handle = await startHttp(
+      (scope) => createServer(scope === 'full' ? sets.full : sets.readOnly),
+      { port: 0, token: 'full-token-full-token', readonlyToken: 'read-token-read-token' },
+    );
+    const url = new URL(`http://127.0.0.1:${handle.port}/mcp`);
+    const transport = new StreamableHTTPClientTransport(url, {
+      requestInit: { headers: { Authorization: `Bearer ${token}` } },
+    });
+    client = new Client({ name: 'test', version: '0.0.0' });
+    await client.connect(transport);
+    return client;
+  }
+
+  it('lists only read-only tools for the read-only token', async () => {
+    const { tools } = await (await connect('read-token-read-token')).listTools();
+    expect(tools).toHaveLength(sets.readOnly.length);
+    expect(tools.length).toBeLessThan(sets.full.length);
+    for (const tool of tools) {
+      expect(tool.annotations?.readOnlyHint, tool.name).toBe(true);
+      expect(tool.annotations?.destructiveHint, tool.name).toBe(false);
+    }
+  });
+
+  it('refuses a destructive tool to the read-only token as an unknown tool', async () => {
+    const readOnly = await connect('read-token-read-token');
+    await expect(
+      readOnly.callTool({ name: 'radarr_delete_movie', arguments: { id: 1, confirm: true } }),
+    ).rejects.toThrow('Tool radarr_delete_movie not found');
+  });
+
+  it('lists every tool for the full token', async () => {
+    const { tools } = await (await connect('full-token-full-token')).listTools();
+    expect(tools).toHaveLength(sets.full.length);
+    expect(tools.map((t) => t.name)).toContain('radarr_delete_movie');
+  });
+
+  it('answers 401 to a token matching neither', async () => {
+    handle = await startHttp(() => createServer(sets.full), {
+      port: 0,
+      token: 'full-token-full-token',
+      readonlyToken: 'read-token-read-token',
+    });
+    const response = await fetch(`http://127.0.0.1:${handle.port}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer read-token' },
+      body: JSON.stringify({ jsonrpc: '2.0', method: 'initialize', params: {}, id: 1 }),
+    });
+    expect(response.status).toBe(401);
   });
 });

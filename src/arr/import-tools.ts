@@ -52,6 +52,7 @@ export function createImportFolderTool<C, S>(
   return defineTool({
     name: `${prefix}_import_folder`,
     effect: 'destructive',
+    group: 'manage',
     description: options.description,
     inputSchema: {
       path: z
@@ -156,6 +157,7 @@ export function createManualImportTool<K extends string, C extends ManualImportC
   return defineTool({
     name: `${prefix}_manual_import`,
     effect: 'destructive',
+    group: 'manage',
     description: options.description,
     inputSchema,
     // The MCP layer has already validated the arguments against inputSchema.

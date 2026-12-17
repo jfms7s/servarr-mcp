@@ -1,3 +1,5 @@
+import { parseToolGroups, type ToolSelection } from './mcp/groups.js';
+
 export interface InstanceConfig {
   baseUrl: string;
   /** Empty for a product with no API key (see ProductSettings.auth). */
@@ -46,12 +48,19 @@ export const PRODUCT_SETTINGS = [
 
 export type ProductId = (typeof PRODUCT_SETTINGS)[number]['id'];
 
+/** The product name of the cross-product tools (`servarr_*`) in SERVARR_MCP_TOOL_GROUPS. */
+export const CROSS_PRODUCT = 'servarr';
+
 /** One optional instance per product, e.g. config.sonarr. */
 type ProductInstances = { [Id in ProductId]?: InstanceConfig };
 
 interface BaseConfig extends ProductInstances {
   port: number;
   host: string;
+  /** Which of the configured products' tools are registered (SERVARR_MCP_TOOL_GROUPS, _READ_ONLY). */
+  toolSelection: ToolSelection;
+  /** A second bearer token that sees only read tools (HTTP only; never equal to token). */
+  readonlyToken?: string;
 }
 
 /** The HTTP transport cannot be configured without its bearer token. */
@@ -250,15 +259,47 @@ function readHost(env: NodeJS.ProcessEnv): string {
  * A warning for a bearer token shorter than MIN_TOKEN_LENGTH, or undefined.
  * The message never echoes the token.
  */
-export function weakTokenWarning(token: string | undefined): string | undefined {
+export function weakTokenWarning(
+  token: string | undefined,
+  variable = 'SERVARR_MCP_TOKEN',
+): string | undefined {
   if (token === undefined || token.length >= MIN_TOKEN_LENGTH) return undefined;
   return (
-    `SERVARR_MCP_TOKEN is ${token.length} characters; use at least ${MIN_TOKEN_LENGTH} ` +
+    `${variable} is ${token.length} characters; use at least ${MIN_TOKEN_LENGTH} ` +
     '(for example `openssl rand -hex 32`)'
   );
 }
 
 const SETTINGS: readonly ProductSettings[] = PRODUCT_SETTINGS;
+
+/** The products SERVARR_MCP_TOOL_GROUPS can name: those with tools of their own, and servarr. */
+const TOOL_GROUP_PRODUCTS: readonly string[] = [
+  ...SETTINGS.filter((product) => !product.companionOf).map((product) => product.id),
+  CROSS_PRODUCT,
+];
+
+function readReadOnly(env: NodeJS.ProcessEnv): boolean {
+  const raw = env.SERVARR_MCP_READ_ONLY?.trim();
+  if (!raw || raw === 'false') return false;
+  if (raw === 'true') return true;
+  throw new ConfigError(`SERVARR_MCP_READ_ONLY must be true or false (got: ${raw})`);
+}
+
+function readToolGroups(env: NodeJS.ProcessEnv): ToolSelection['groups'] {
+  try {
+    return parseToolGroups(env.SERVARR_MCP_TOOL_GROUPS, TOOL_GROUP_PRODUCTS);
+  } catch (error) {
+    throw new ConfigError(`SERVARR_MCP_TOOL_GROUPS: ${(error as Error).message}`);
+  }
+}
+
+function readReadonlyToken(env: NodeJS.ProcessEnv, token: string | undefined): string | undefined {
+  const readonlyToken = env.SERVARR_MCP_TOKEN_READONLY?.trim() || undefined;
+  // Neither token is echoed.
+  if (readonlyToken !== undefined && readonlyToken === token)
+    throw new ConfigError('SERVARR_MCP_TOKEN_READONLY must differ from SERVARR_MCP_TOKEN');
+  return readonlyToken;
+}
 
 function readInstances(env: NodeJS.ProcessEnv): ProductInstances {
   const instances: ProductInstances = {};
@@ -312,11 +353,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServarrConfig 
 
   const transport = readTransport(env);
   const token = env.SERVARR_MCP_TOKEN?.trim() || undefined;
+  const readonlyToken = readReadonlyToken(env, token);
 
   const base: BaseConfig = {
     ...instances,
     port: readPort(env),
     host: readHost(env),
+    toolSelection: { readOnly: readReadOnly(env), groups: readToolGroups(env) },
+    ...(readonlyToken !== undefined && { readonlyToken }),
   };
 
   if (transport === 'stdio') return { ...base, transport, token };

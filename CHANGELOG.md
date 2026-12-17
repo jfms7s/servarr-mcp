@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Added
+
+- Tool groups: every tool now carries a `group` (`read`, `add`, `manage`, `destroy`, or Prowlarr's `grab`) next to its `effect`. `SERVARR_MCP_TOOL_GROUPS` (`<product>:<group>` list, `*` wildcards; `servarr` names the cross-product tools) picks which ones are registered. Unset, every tool is registered, as before.
+- `SERVARR_MCP_READ_ONLY=true` registers only tools that change nothing, on both transports.
+- `SERVARR_MCP_TOKEN_READONLY`: an optional second HTTP bearer token whose requests see only the read tools of the registered set.
+- The startup log reads `N of M tools from … (groups: …, read-only: …)`, plus the read-only token's count when one is set. A group selection that leaves no tool fails startup (exit 2); a read-only token that would see no tools, or one set on stdio, logs a warning.
+
 ### Changed
 
 - `radarr_import_folder` and `sonarr_import_folder` take a `confirm` flag. In every `importMode`, a call without `confirm: true` posts no `DownloadedMoviesScan` / `DownloadedEpisodesScan` and returns the candidates `*_manual_import` lists for the folder, with a note: the tool sends no download-client id, so `Auto` should be treated as `Move`; `Move` takes the files out of the source folder (and the service may remove the emptied folder), which breaks a torrent still seeding from it; `Copy` leaves the source but, like the other modes, can replace an existing library file the service counts as an upgrade. The listing matches each file on its own while the scan matches by folder, so the scan's result can differ; `*_manual_import` gives file-by-file control. Callers that imported a folder in one call now need `confirm: true`.
