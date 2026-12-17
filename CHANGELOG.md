@@ -7,7 +7,7 @@
 - Tool groups: every tool now carries a `group` (`read`, `add`, `manage`, `destroy`, or Prowlarr's `grab`) next to its `effect`. `SERVARR_MCP_TOOL_GROUPS` (`<product>:<group>` list, `*` wildcards; `servarr` names the cross-product tools) picks which ones are registered. Unset, every tool is registered, as before.
 - `SERVARR_MCP_READ_ONLY=true` registers only tools that change nothing, on both transports.
 - `SERVARR_MCP_TOKEN_READONLY`: an optional second HTTP bearer token whose requests see only the read tools of the registered set.
-- The startup log reads `N of M tools from … (groups: …, read-only: …)`, plus the read-only token's count when one is set. A group selection that leaves no tool fails startup (exit 2).
+- The startup log reads `N of M tools from … (groups: …, read-only: …)`, plus the read-only token's count when one is set. A group selection that leaves no tool fails startup (exit 2); a read-only token that would see no tools, or one set on stdio, logs a warning.
 
 ### Changed
 
