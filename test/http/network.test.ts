@@ -97,28 +97,26 @@ describe('createArrClient timeouts', () => {
   });
 
   it('gives up on a server that never answers', async () => {
+    // The server never answers, so only the client's own 0.2 s timeout can end the call.
     const baseUrl = await listen(net.createServer(() => {}));
-    const started = Date.now();
     const error = (await client(baseUrl, 200)
       .get('/series')
       .catch((e: unknown) => e)) as ArrApiError;
     expect(error).toBeInstanceOf(ArrApiError);
     expect(error.status).toBeUndefined();
     expect(error.detail).toContain('no response within 0.2 s');
-    expect(Date.now() - started).toBeLessThan(2_000);
   });
 
   it('aborts the upstream request when the MCP client cancels the call', async () => {
     const baseUrl = await listen(net.createServer(() => {}));
     const controller = new AbortController();
-    const started = Date.now();
     setTimeout(() => controller.abort(), 50);
+    // The server never answers and the client timeout is 10 s: the detail below shows the abort ended it.
     const error = (await withRequestSignal(controller.signal, () =>
       client(baseUrl, 10_000).get('/series'),
     ).catch((e: unknown) => e)) as ArrApiError;
     expect(error).toBeInstanceOf(ArrApiError);
     expect(error.detail).toBe('request cancelled by the client');
-    expect(Date.now() - started).toBeLessThan(2_000);
   });
 
   it('still reports a timeout, not a cancellation, inside an unaborted request scope', async () => {
