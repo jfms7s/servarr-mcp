@@ -184,6 +184,135 @@ describe('createSonarrTools', () => {
     );
   });
 
+  describe('add_series monitoring options', () => {
+    const added = {
+      id: 3,
+      title: 'Andor',
+      year: 2022,
+      status: 'continuing',
+      monitored: true,
+      qualityProfileId: 1,
+      tvdbId: 9,
+      tags: [],
+      seasons: [],
+    };
+    const base = { title: 'Andor', tvdbId: 9, qualityProfileId: 1, rootFolderPath: '/tv' };
+
+    it('still sends addOptions.monitor "all" when monitor is omitted', async () => {
+      const addSeries = vi.fn().mockResolvedValue(added);
+      await toolsFor({ addSeries })('sonarr_add_series').handler(base);
+      const body = addSeries.mock.calls[0]?.[0] as Record<string, unknown>;
+      expect(body.addOptions).toEqual({ monitor: 'all', searchForMissingEpisodes: false });
+      expect(body).not.toHaveProperty('seriesType');
+      expect(body).not.toHaveProperty('monitorNewItems');
+    });
+
+    it('sends monitor, seriesType and monitorNewItems in the right places', async () => {
+      const addSeries = vi.fn().mockResolvedValue(added);
+      await toolsFor({ addSeries })('sonarr_add_series').handler({
+        ...base,
+        monitor: 'latestSeason',
+        seriesType: 'anime',
+        monitorNewItems: 'all',
+      });
+      expect(addSeries).toHaveBeenCalledWith(
+        expect.objectContaining({
+          seriesType: 'anime',
+          monitorNewItems: 'all',
+          addOptions: expect.objectContaining({ monitor: 'latestSeason' }),
+        }),
+      );
+    });
+
+    it('rejects an invalid monitor value at schema level', () => {
+      const tool = createSonarrTools({} as SonarrClient).find(
+        (t) => t.name === 'sonarr_add_series',
+      );
+      if (!tool) throw new Error('sonarr_add_series is not registered');
+      const schema = z.object(tool.inputSchema).pick({ monitor: true });
+      expect(() => schema.parse({ monitor: 'pilot' })).not.toThrow();
+      expect(() => schema.parse({ monitor: 'everything' })).toThrow();
+    });
+  });
+
+  describe('update_series season monitoring', () => {
+    const current = {
+      id: 5,
+      title: 'Test Series',
+      path: '/tv/Test Series',
+      monitored: true,
+      qualityProfileId: 1,
+      seasonFolder: true,
+      tags: [1],
+      year: 2020,
+      status: 'continuing',
+      seasons: [
+        { seasonNumber: 0, monitored: false },
+        { seasonNumber: 1, monitored: true },
+        { seasonNumber: 2, monitored: true },
+      ],
+    };
+
+    it('flips only the listed seasons and leaves everything else alone', async () => {
+      const getSeries = vi.fn().mockResolvedValue(current);
+      const updateSeries = vi.fn().mockResolvedValue(current);
+      const result = await toolsFor({ getSeries, updateSeries })('sonarr_update_series').handler({
+        seriesId: 5,
+        seasons: [
+          { seasonNumber: 2, monitored: false },
+          { seasonNumber: 0, monitored: true },
+        ],
+      });
+      expect(updateSeries).toHaveBeenCalledWith(
+        5,
+        {
+          ...current,
+          seasons: [
+            { seasonNumber: 0, monitored: true },
+            { seasonNumber: 1, monitored: true },
+            { seasonNumber: 2, monitored: false },
+          ],
+        },
+        { moveFiles: false },
+      );
+      expect(result).toMatchObject({
+        seasons: [
+          { seasonNumber: 2, monitored: false },
+          { seasonNumber: 0, monitored: true },
+        ],
+      });
+    });
+
+    it('throws naming unknown season numbers and makes no update', async () => {
+      const getSeries = vi.fn().mockResolvedValue(current);
+      const updateSeries = vi.fn();
+      const run = toolsFor({ getSeries, updateSeries })('sonarr_update_series').handler({
+        seriesId: 5,
+        seasons: [
+          { seasonNumber: 1, monitored: false },
+          { seasonNumber: 7, monitored: true },
+          { seasonNumber: 9, monitored: true },
+        ],
+      });
+      await expect(run).rejects.toThrow(/7, 9/);
+      expect(updateSeries).not.toHaveBeenCalled();
+    });
+
+    it('sends monitorNewItems in the update body', async () => {
+      const getSeries = vi.fn().mockResolvedValue(current);
+      const updateSeries = vi.fn().mockResolvedValue(current);
+      await toolsFor({ getSeries, updateSeries })('sonarr_update_series').handler({
+        seriesId: 5,
+        monitorNewItems: 'none',
+      });
+      expect(updateSeries).toHaveBeenCalledWith(
+        5,
+        expect.objectContaining({ monitorNewItems: 'none', seasons: current.seasons }),
+        { moveFiles: false },
+      );
+    });
+  });
+
   it('defaults delete_series to keeping files', async () => {
     const deleteSeries = vi.fn().mockResolvedValue(undefined);
     const get = toolsFor({ deleteSeries });

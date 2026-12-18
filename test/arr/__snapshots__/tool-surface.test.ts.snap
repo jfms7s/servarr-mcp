@@ -994,6 +994,32 @@ exports[`arr tool surface > keeps every Sonarr tool as it is 1`] = `
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
       "properties": {
+        "monitor": {
+          "description": "Which episodes to monitor on add (default all): all, future, missing, existing, firstSeason, lastSeason, latestSeason, pilot, recent, monitorSpecials, unmonitorSpecials or none",
+          "enum": [
+            "all",
+            "future",
+            "missing",
+            "existing",
+            "firstSeason",
+            "lastSeason",
+            "latestSeason",
+            "pilot",
+            "recent",
+            "monitorSpecials",
+            "unmonitorSpecials",
+            "none",
+          ],
+          "type": "string",
+        },
+        "monitorNewItems": {
+          "description": "Monitor seasons that appear later: all or none (default: what Sonarr picks)",
+          "enum": [
+            "all",
+            "none",
+          ],
+          "type": "string",
+        },
         "monitored": {
           "description": "Monitor the series (default true)",
           "type": "boolean",
@@ -1015,6 +1041,15 @@ exports[`arr tool surface > keeps every Sonarr tool as it is 1`] = `
         "seasonFolder": {
           "description": "Use season folders (default true)",
           "type": "boolean",
+        },
+        "seriesType": {
+          "description": "Series type; affects episode numbering (default: what Sonarr picks)",
+          "enum": [
+            "standard",
+            "daily",
+            "anime",
+          ],
+          "type": "string",
         },
         "tags": {
           "description": "Tag ids from sonarr_list_options (tags)",
@@ -1190,12 +1225,20 @@ exports[`arr tool surface > keeps every Sonarr tool as it is 1`] = `
     "name": "sonarr_get_calendar",
   },
   {
-    "description": "Update a series, changing only the provided fields (monitored, qualityProfileId, seasonFolder, tags, rootFolderPath, seriesType). When rootFolderPath is provided, the series path is automatically updated to <rootFolderPath>/<folderName>, and moveFiles is required: true moves the episode files with the record, false repoints the record only (the files stay put and Sonarr reports the episodes missing after a rescan). With moveFiles true, Sonarr queues the move as a background command and returns before the files move: the result carries moveCommandId to poll with sonarr_get_command (null when none was found).",
+    "description": "Update a series, changing only the provided fields (monitored, qualityProfileId, seasonFolder, tags, rootFolderPath, seriesType, monitorNewItems), and can monitor or unmonitor whole seasons with \`seasons\`. When rootFolderPath is provided, the series path is automatically updated to <rootFolderPath>/<folderName>, and moveFiles is required: true moves the episode files with the record, false repoints the record only (the files stay put and Sonarr reports the episodes missing after a rescan). With moveFiles true, Sonarr queues the move as a background command and returns before the files move: the result carries moveCommandId to poll with sonarr_get_command (null when none was found).",
     "effect": "destructive",
     "input": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
       "properties": {
+        "monitorNewItems": {
+          "description": "Monitor seasons that appear later: all or none",
+          "enum": [
+            "all",
+            "none",
+          ],
+          "type": "string",
+        },
         "monitored": {
           "description": "Monitor the series",
           "type": "boolean",
@@ -1217,6 +1260,29 @@ exports[`arr tool surface > keeps every Sonarr tool as it is 1`] = `
         "seasonFolder": {
           "description": "Use season folders",
           "type": "boolean",
+        },
+        "seasons": {
+          "description": "Seasons to monitor or unmonitor, e.g. [{ seasonNumber: 2, monitored: false }]. Season 0 is specials. Seasons not listed are left as they are.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "monitored": {
+                "type": "boolean",
+              },
+              "seasonNumber": {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer",
+              },
+            },
+            "required": [
+              "seasonNumber",
+              "monitored",
+            ],
+            "type": "object",
+          },
+          "minItems": 1,
+          "type": "array",
         },
         "seriesId": {
           "description": "Sonarr series id",

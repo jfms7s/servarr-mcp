@@ -8,6 +8,27 @@ import type {
 } from '../arr/types.js';
 export type { PageParams, PagedResponse, QualityProfile, UnmappedFolder } from '../arr/types.js';
 
+/** Monitor modes Sonarr accepts in `addOptions.monitor` when adding a series. */
+export const MONITOR_TYPES = [
+  'all',
+  'future',
+  'missing',
+  'existing',
+  'firstSeason',
+  'lastSeason',
+  'latestSeason',
+  'pilot',
+  'recent',
+  'monitorSpecials',
+  'unmonitorSpecials',
+  'none',
+] as const;
+export type MonitorType = (typeof MONITOR_TYPES)[number];
+
+/** Whether episodes of seasons that appear later are monitored automatically. */
+export const NEW_ITEM_MONITOR_TYPES = ['all', 'none'] as const;
+export type NewItemMonitorType = (typeof NEW_ITEM_MONITOR_TYPES)[number];
+
 export interface Season {
   seasonNumber: number;
   monitored: boolean;
@@ -50,6 +71,7 @@ export interface Series {
   ended?: boolean;
   genres?: string[];
   seriesType?: string;
+  monitorNewItems?: NewItemMonitorType;
   originalLanguage?: { id: number; name: string };
 }
 
@@ -63,7 +85,8 @@ export interface AddSeriesPayload {
   languageProfileId?: number;
   tags?: number[];
   seriesType?: string;
-  addOptions?: { monitor?: string; searchForMissingEpisodes?: boolean };
+  monitorNewItems?: NewItemMonitorType;
+  addOptions?: { monitor?: MonitorType; searchForMissingEpisodes?: boolean };
 }
 
 export interface Episode {
