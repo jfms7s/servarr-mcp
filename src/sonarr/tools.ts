@@ -26,7 +26,13 @@ import { capPreviews, rankAndFilterReleases } from '../arr/releases.js';
 import { createArrCommonTools, createUnmappedFoldersTool } from '../arr/tools.js';
 import { defineTool, type ToolDefinition } from '../mcp/types.js';
 import type { SonarrClient } from './client.js';
-import type { Series, SeriesBulkEditPayload, SonarrManualImportFile } from './types.js';
+import {
+  MONITOR_TYPES,
+  NEW_ITEM_MONITOR_TYPES,
+  type Series,
+  type SeriesBulkEditPayload,
+  type SonarrManualImportFile,
+} from './types.js';
 import {
   summarizeBlocklistRecord,
   summarizeEpisode,
@@ -248,6 +254,21 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
           .array(z.number().int())
           .optional()
           .describe('Tag ids from sonarr_list_options (tags)'),
+        monitor: z
+          .enum(MONITOR_TYPES)
+          .optional()
+          .describe(
+            'Which episodes to monitor on add (default all): all, future, missing, existing, ' +
+              'firstSeason, lastSeason, latestSeason, pilot, recent, monitorSpecials, unmonitorSpecials or none',
+          ),
+        seriesType: z
+          .enum(['standard', 'daily', 'anime'])
+          .optional()
+          .describe('Series type; affects episode numbering (default: what Sonarr picks)'),
+        monitorNewItems: z
+          .enum(NEW_ITEM_MONITOR_TYPES)
+          .optional()
+          .describe('Monitor seasons that appear later: all or none (default: what Sonarr picks)'),
       },
       handler: async (args) => {
         const series = await client.addSeries({
@@ -258,8 +279,10 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
           monitored: args.monitored ?? true,
           seasonFolder: args.seasonFolder ?? true,
           tags: args.tags,
+          ...(args.seriesType !== undefined && { seriesType: args.seriesType }),
+          ...(args.monitorNewItems !== undefined && { monitorNewItems: args.monitorNewItems }),
           addOptions: {
-            monitor: 'all',
+            monitor: args.monitor ?? 'all',
             searchForMissingEpisodes: args.searchForMissingEpisodes ?? false,
           },
         });
@@ -353,7 +376,8 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
       group: 'manage',
       description:
         'Update a series, changing only the provided fields (monitored, qualityProfileId, ' +
-        'seasonFolder, tags, rootFolderPath, seriesType). When rootFolderPath is provided, ' +
+        'seasonFolder, tags, rootFolderPath, seriesType, monitorNewItems), and can monitor or ' +
+        'unmonitor whole seasons with `seasons`. When rootFolderPath is provided, ' +
         'the series path is automatically updated to <rootFolderPath>/<folderName>, and moveFiles is ' +
         'required: true moves the episode files with the record, false repoints the record only (the files ' +
         'stay put and Sonarr reports the episodes missing after a rescan). With moveFiles true, Sonarr queues ' +
@@ -382,6 +406,17 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
           .enum(['standard', 'daily', 'anime'])
           .optional()
           .describe('Series type affects episode numbering for anime'),
+        monitorNewItems: z
+          .enum(NEW_ITEM_MONITOR_TYPES)
+          .optional()
+          .describe('Monitor seasons that appear later: all or none'),
+        seasons: z
+          .array(z.object({ seasonNumber: z.number().int().min(0), monitored: z.boolean() }))
+          .min(1)
+          .optional()
+          .describe(
+            'Seasons to monitor or unmonitor, e.g. [{ seasonNumber: 2, monitored: false }]. Season 0 is specials. Seasons not listed are left as they are.',
+          ),
         moveFiles: z
           .boolean()
           .optional()
@@ -397,10 +432,23 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
         tags,
         rootFolderPath,
         seriesType,
+        monitorNewItems,
+        seasons,
         moveFiles,
       }) => {
         assertMoveFilesChosen(rootFolderPath, moveFiles, 'sonarr_update_series');
         const current = await client.getSeries(seriesId);
+        if (seasons) {
+          const known = new Set(current.seasons.map((s) => s.seasonNumber));
+          const missing = seasons
+            .filter((s) => !known.has(s.seasonNumber))
+            .map((s) => s.seasonNumber);
+          if (missing.length > 0) {
+            throw new Error(
+              `Series ${seriesId} has no season ${missing.join(', ')}; nothing was changed.`,
+            );
+          }
+        }
         const merged = {
           ...current,
           ...(monitored !== undefined && { monitored }),
@@ -408,7 +456,14 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
           ...(seasonFolder !== undefined && { seasonFolder }),
           ...(tags !== undefined && { tags }),
           ...(seriesType !== undefined && { seriesType }),
+          ...(monitorNewItems !== undefined && { monitorNewItems }),
           ...(rootFolderPath !== undefined && { rootFolderPath }),
+          ...(seasons && {
+            seasons: current.seasons.map((s) => {
+              const change = seasons.find((c) => c.seasonNumber === s.seasonNumber);
+              return change ? { ...s, monitored: change.monitored } : s;
+            }),
+          }),
         };
 
         // When rootFolderPath changes, compute the new path by preserving the folder name
@@ -416,17 +471,23 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
           merged.path = relocatePath(current.path, current.folder, rootFolderPath, 'series');
         }
 
+        const seasonsEcho = seasons && {
+          seasons: seasons.map(({ seasonNumber, monitored }) => ({ seasonNumber, monitored })),
+        };
         if (moveFiles !== true) {
-          return summarizeSeries(
-            await client.updateSeries(seriesId, merged, { moveFiles: moveFiles ?? false }),
-          );
+          return {
+            ...summarizeSeries(
+              await client.updateSeries(seriesId, merged, { moveFiles: moveFiles ?? false }),
+            ),
+            ...seasonsEcho,
+          };
         }
         const { result, ...move } = await trackMoveCommand(
           () => client.listCommands(),
           SONARR_MOVE_COMMANDS,
           () => client.updateSeries(seriesId, merged, { moveFiles }),
         );
-        return { ...summarizeSeries(result), ...move };
+        return { ...summarizeSeries(result), ...move, ...seasonsEcho };
       },
     }),
 

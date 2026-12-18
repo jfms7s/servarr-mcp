@@ -260,9 +260,9 @@ This server exposes 92 tools across the four arr products, plus 4 for Transmissi
 | `sonarr_list_series` | List series, filterable by root folder, genre, series type, title and monitored state; paginated (default 50); `includeOverview` adds plot summaries |
 | `sonarr_get_series` | Get one series: summary, every season's monitored state and counts, root folder (`full: true` for the raw record) |
 | `sonarr_lookup_series` | Search TheTVDB for series matching a search term |
-| `sonarr_add_series` | Add a new series to Sonarr |
+| `sonarr_add_series` | Add a new series to Sonarr; choose which episodes to monitor (`monitor`, default `all`), the `seriesType` and `monitorNewItems` |
 | `sonarr_delete_series` | **Destructive:** Remove a series from Sonarr; deleting files requires an explicit confirm flag |
-| `sonarr_update_series` | Update series settings, including **root folder** and series type, with an explicit choice to move the files on disk or not |
+| `sonarr_update_series` | Update series settings, including **root folder** and series type, with an explicit choice to move the files on disk or not; monitor or unmonitor whole seasons with `seasons`, and set `monitorNewItems` |
 | `sonarr_list_episodes` | List episodes for a series or season; paginated (`limit` default 100, `offset`); `includeOverview` adds plot summaries |
 | `sonarr_get_episode` | Get one episode with its file summary (`full: true` for the raw record) |
 | `sonarr_monitor_episodes` | Set monitored state for one or more episodes |
