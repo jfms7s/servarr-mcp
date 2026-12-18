@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v2.0.0 (2026-12-18)
+
+Tool groups, a read-only mode and an optional read-only token; with none of the new settings, every tool is registered as before. A major release because `radarr_import_folder` and `sonarr_import_folder` now import nothing without `confirm: true`: callers that imported a folder in one call get a preview instead.
 
 ### Added
 
