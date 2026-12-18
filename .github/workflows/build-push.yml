@@ -1,7 +1,8 @@
 name: Build and push image
 
-# `test` runs on pull requests, pushes to main and v* tags, and manual runs; images are built
-# only from main and v* tags. A branch push without a pull request runs nothing.
+# `test` runs on pull requests, pushes to main and v* tags, and manual runs. Pull requests and
+# pushes to main also build an amd64 image without pushing it and smoke-test it (`image`). Only a
+# v* tag (pushed, or a manual run started on the tag) builds and pushes the release image.
 on:
   push:
     branches: [main]
@@ -13,10 +14,8 @@ permissions:
   contents: read
 
 # One group per ref: a newer pull-request push cancels the older run. A started main or tag run
-# is never cancelled, but GitHub keeps only one pending run per group, so a pending (not yet
-# started) main run is replaced by a newer one; needs-build.sh therefore builds unless the
-# previous head's own run succeeded. A v* tag run is in its own group and also pushes :latest,
-# so :latest is whichever image was pushed last, not necessarily the newest commit.
+# is never cancelled. A v* tag run is in its own group and also pushes :latest, so :latest is
+# whichever release was pushed last (a hotfix tag on an older line would move it backwards).
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -56,9 +55,7 @@ jobs:
       # Starts dist/index.js: exit codes, /healthz, authenticated tools/list, SIGTERM.
       - run: npm run smoke
 
-      - run: bash scripts/ci/needs-build.test.sh
-
-      # Last step of the job: build-push needs test, so this report-only upload must never be able to block a deploy.
+      # Last step of the job: build-push needs test, so this report-only upload must never be able to block a release.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         continue-on-error: true
         with:
@@ -67,41 +64,40 @@ jobs:
           include-hidden-files: true
           retention-days: 7
 
-  # Whether build-push has anything to build: a push to main that only touches Markdown, and whose
-  # previous head's run succeeded, runs the tests but builds no image. Tags and manual runs always
-  # build.
-  changes:
-    if: >-
-      github.event_name != 'pull_request'
-      && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+  # The pre-release image check: a native amd64 build, loaded locally and started, never pushed.
+  # Catches a broken Dockerfile, CMD, missing runtime file or signal regression before a release.
+  image:
+    needs: [test]
+    if: github.ref_type != 'tag'
     runs-on: ubuntu-latest
-    # actions: read lets needs-build.sh look up the previous head's run with gh.
-    permissions:
-      contents: read
-      actions: read
-    outputs:
-      build: ${{ steps.diff.outputs.build }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
 
-      - id: diff
-        env:
-          EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref }}
-          BEFORE: ${{ github.event.before }}
-          SHA: ${{ github.sha }}
-          GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci/needs-build.sh >> "$GITHUB_OUTPUT"
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
+      - name: Build image for the smoke test
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: servarr-mcp:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke-test the image
+        run: node scripts/smoke.mjs docker servarr-mcp:ci
+
+  # Release images only: a v* tag push, or a manual run started on a v* tag (to re-run a failed
+  # release). A manual run from a branch builds nothing here.
   build-push:
-    needs: [test, changes]
-    if: >-
-      github.event_name != 'pull_request'
-      && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-      && needs.changes.outputs.build == 'true'
+    needs: [test]
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     # The only job that may write packages: it logs in to GHCR and pushes the image.
     permissions:
@@ -126,8 +122,7 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      # A native single-arch build, loaded locally and started before anything is pushed:
-      # catches a broken CMD, a missing runtime file or a signal regression in the image itself.
+      # The same check as `image`, on the tagged commit, before anything is pushed.
       - name: Build image for the smoke test
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -152,10 +147,10 @@ jobs:
           push: true
           cache-from: type=gha
           cache-to: type=gha,mode=max
+          # `latest` means "the newest release": it is only ever pushed from a tag build.
           tags: |
+            ghcr.io/${{ github.repository_owner }}/servarr-mcp:${{ github.ref_name }}
             ghcr.io/${{ github.repository_owner }}/servarr-mcp:latest
-            ghcr.io/${{ github.repository_owner }}/servarr-mcp:${{ github.sha }}
-            ${{ startsWith(github.ref, 'refs/tags/') && format('ghcr.io/{0}/servarr-mcp:{1}', github.repository_owner, github.ref_name) || '' }}
 
   # eng-metrics-lab quality gate (blocking ratchet): duplication, complexity, CRAP, coverage and dead code; the collector picks up the artifact.
   quality:

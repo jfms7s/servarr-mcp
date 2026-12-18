@@ -31,7 +31,7 @@ The server will start on a stdio interface, expecting MCP protocol messages. Use
 
 ### With Docker
 
-Use the published container image (`linux/amd64` and `linux/arm64`), pinned to a release tag (`vX.Y.Z`; see the [latest release](https://github.com/jfms7s/servarr-mcp/releases/latest)), or `latest`:
+Use the published container image (`linux/amd64` and `linux/arm64`), pinned to a release tag (`vX.Y.Z`; see the [latest release](https://github.com/jfms7s/servarr-mcp/releases/latest)), or `latest`, which is the newest release (images are built only from release tags):
 
 ```bash
 docker run --rm -p 3000:3000 \
