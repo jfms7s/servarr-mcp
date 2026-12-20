@@ -130,6 +130,19 @@ describe('createArrClient', () => {
     expect(seen).toEqual([null, null, null, 'application/json']);
   });
 
+  it('names a failed fetch whose error has no cause', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockRejectedValueOnce(new Error('plain failure'));
+    try {
+      const error = (await client.get('/health').catch((e: unknown) => e)) as ArrApiError;
+      expect(error.status).toBeUndefined();
+      expect(error.detail).toBe('plain failure');
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
   it('maps a 404 with a json message to an ArrApiError', async () => {
     server.use(
       http.get('http://sonarr.test:8989/api/v3/series/42', () =>

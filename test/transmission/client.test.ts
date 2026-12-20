@@ -190,6 +190,13 @@ describe('TransmissionClient', () => {
       );
     });
 
+    it('names a failed fetch whose error has no cause', async () => {
+      vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('plain failure'));
+      await expect(createTransmissionClient(config).getTorrents(['name'])).rejects.toThrow(
+        /plain failure/,
+      );
+    });
+
     it('names a failed fetch that rejects with something that is not an Error', async () => {
       vi.spyOn(globalThis, 'fetch').mockRejectedValue('boom');
       await expect(createTransmissionClient(config).getTorrents(['name'])).rejects.toThrow(/boom/);
