@@ -3,6 +3,7 @@ import { McpServer, type ServerContext } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { withRequestSignal } from '../http/cancellation.js';
 import { describeError } from '../http/errors.js';
+import { buildPrompts } from '../prompts.js';
 import { annotationsFor, type ToolDefinition } from './types.js';
 
 // Read at runtime: package.json sits outside rootDir, so a JSON import would nest the output.
@@ -56,6 +57,21 @@ export function createServer(tools: ToolDefinition[]): McpServer {
         }
       },
     );
+  }
+
+  // Built from the same tool list, so a prompt never names a tool this server lacks.
+  for (const prompt of buildPrompts(tools)) {
+    const config = { title: prompt.title, description: prompt.description };
+    const result = (args: Record<string, string | undefined>) => ({
+      messages: [
+        { role: 'user' as const, content: { type: 'text' as const, text: prompt.render(args) } },
+      ],
+    });
+    if (prompt.argsSchema) {
+      server.registerPrompt(prompt.name, { ...config, argsSchema: prompt.argsSchema }, result);
+    } else {
+      server.registerPrompt(prompt.name, config, () => result({}));
+    }
   }
 
   return server;

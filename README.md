@@ -423,6 +423,18 @@ Routing is decided upstream: `overseerr_list_radarr_servers` reports the `active
 
 A confirm flag only guards against the model's own mistakes: a model can set both flags in one call. The real boundary is your MCP client's approval prompt. Every tool carries MCP annotations for that: `readOnlyHint: true` on tools that change nothing (lists, lookups, release and indexer searches), `destructiveHint: true` on tools that delete or rewrite records and paths (`delete_*`, `update_*`, `bulk_edit_*`, `grab_release`, `import_folder`), and both `false` on the rest (adds, `run_command`, `monitor_episodes`, Overseerr create and retry, `prowlarr_test_indexer`). Configure your client to auto-approve read-only tools at most.
 
+## Prompts
+
+The server also offers three MCP prompts for recurring chores. Claude Code lists them as slash commands (`/mcp__servarr__queue-triage`); Claude Desktop shows them in the attach menu. Each one renders a single message that names the exact tools to call.
+
+| Prompt | Arguments | What it does | Offered when |
+|---|---|---|---|
+| `queue-triage` | none | Reads `*_get_queue`, then `*_get_history`, `*_get_blocklist` and `*_get_status` for stuck items, groups problems by cause and proposes fixes (`*_delete_queue_item`, `*_grab_release`, `*_manual_import`). It runs nothing that changes anything until you confirm. | Sonarr or Radarr is configured |
+| `whats-on-this-week` | `days` (1-31, default 7) | Reads `sonarr_get_calendar` / `radarr_get_calendar` from today for `days` days and lists what is due by day, flagging unmonitored items. Read only. | Sonarr or Radarr is configured |
+| `free-up-space` | none | Runs `servarr_media_cleanup_report`, shows the largest unwatched items, and deletes only the ones you pick, each through `radarr_delete_movie` / `sonarr_delete_series` after you approve its preview. | Tautulli and Sonarr or Radarr are configured |
+
+Prompts are built from the tools the server registers, so they follow `SERVARR_MCP_TOOL_GROUPS`, `SERVARR_MCP_READ_ONLY` and the read-only token: a prompt names only tools that session has, and with no write tools it proposes fixes for you to make instead. The server offers no MCP resources.
+
 ## Finding Your API Key
 
 In each application's web UI:
