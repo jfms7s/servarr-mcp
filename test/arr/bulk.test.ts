@@ -85,6 +85,55 @@ describe('trackMoveCommand', () => {
     expect(tracked.moveCommandNote).toMatch(/no move command/i);
   });
 
+  it('picks the highest id when several move commands are new, whatever order they are listed in', async () => {
+    for (const after of [
+      [command(41, 'MoveMovie'), command(45, 'BulkMoveMovie'), command(43, 'MoveMovie')],
+      [command(43, 'MoveMovie'), command(45, 'BulkMoveMovie'), command(41, 'MoveMovie')],
+      [command(45, 'BulkMoveMovie'), command(41, 'MoveMovie'), command(43, 'MoveMovie')],
+    ]) {
+      const listCommands = vi.fn().mockResolvedValueOnce([command(40, 'RefreshMovie')]);
+      listCommands.mockResolvedValueOnce(after);
+      const tracked = await trackMoveCommand(listCommands, names, async () => 'done');
+      expect(tracked).toEqual({ result: 'done', moveCommandId: 45 });
+    }
+  });
+
+  it('finds a new move command when the command list was empty before the write', async () => {
+    const listCommands = vi
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([command(1, 'MoveMovie')]);
+    const tracked = await trackMoveCommand(listCommands, names, async () => 'done');
+    expect(tracked).toEqual({ result: 'done', moveCommandId: 1 });
+  });
+
+  it('ignores an older move command and an unrelated newer one', async () => {
+    const listCommands = vi
+      .fn()
+      .mockResolvedValueOnce([command(50, 'RefreshMovie')])
+      .mockResolvedValueOnce([
+        command(30, 'MoveMovie'),
+        command(50, 'MoveMovie'),
+        command(51, 'RescanMovie'),
+      ]);
+    const tracked = await trackMoveCommand(listCommands, names, async () => 'done');
+    expect(tracked).toMatchObject({ result: 'done', moveCommandId: null });
+    expect(tracked.moveCommandNote).toMatch(/no move command/i);
+  });
+
+  it('does not look for a move command when the list could not be read before the write', async () => {
+    const listCommands = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockResolvedValue([command(9, 'MoveMovie')]);
+    const run = vi.fn().mockResolvedValue('done');
+    const tracked = await trackMoveCommand(listCommands, names, run);
+    expect(tracked).toMatchObject({ result: 'done', moveCommandId: null });
+    expect(tracked.moveCommandNote).toMatch(/no move command/i);
+    expect(listCommands).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledOnce();
+  });
+
   it('still returns the write result when the command list cannot be read', async () => {
     const listCommands = vi.fn().mockRejectedValue(new Error('boom'));
     const run = vi.fn().mockResolvedValue('done');
