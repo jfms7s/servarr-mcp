@@ -80,7 +80,7 @@ exports[`arr tool surface > keeps every Radarr tool as it is 1`] = `
     "name": "radarr_get_movie",
   },
   {
-    "description": "Search TMDB for movies matching a search term. Use this to find the tmdbId needed by radarr_add_movie. Does not modify the library.",
+    "description": "Search TMDB for movies matching a search term. Use this to find the tmdbId needed by radarr_add_movie. Searches TMDB, not the user's library (use radarr_list_movies for that). Does not modify the library.",
     "effect": "read",
     "input": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -373,7 +373,7 @@ exports[`arr tool surface > keeps every Radarr tool as it is 1`] = `
     "name": "radarr_delete_movie_file",
   },
   {
-    "description": "List movies with releases in a date range. Pass start and end for a predictable window; if they are omitted Radarr chooses its own short range around today. Use this to see upcoming releases. Results are returned as { totalMatched, offset, limit, movies }; default limit is 100 (pass limit and offset for other ranges). Rows omit the plot overview.",
+    "description": "List movies in the user's library with releases in a date range; use this for what came out this week. Pass start and end for a predictable window; if they are omitted Radarr chooses its own short range around today. Use this to see upcoming releases. Results are returned as { totalMatched, offset, limit, movies }; default limit is 100 (pass limit and offset for other ranges). Rows omit the plot overview.",
     "effect": "read",
     "input": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -968,7 +968,7 @@ exports[`arr tool surface > keeps every Sonarr tool as it is 1`] = `
     "name": "sonarr_get_series",
   },
   {
-    "description": "Search TheTVDB for series matching a search term. Use this to find the tvdbId needed by sonarr_add_series. Does not modify the library.",
+    "description": "Search TheTVDB for series matching a search term. Use this to find the tvdbId needed by sonarr_add_series. Searches TheTVDB, not the user's library (use sonarr_list_series for that). Does not modify the library.",
     "effect": "read",
     "input": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1193,7 +1193,7 @@ exports[`arr tool surface > keeps every Sonarr tool as it is 1`] = `
     "name": "sonarr_run_command",
   },
   {
-    "description": "List episodes airing in a date range. Pass start and end for a predictable window; if they are omitted Sonarr chooses its own short range around today. Results are returned as { totalMatched, offset, limit, episodes }; default limit is 100 (pass limit and offset for other ranges). Rows omit the plot overview.",
+    "description": "List episodes of series in the user's library airing in a date range; use this for what aired or came out this week. Pass start and end for a predictable window; if they are omitted Sonarr chooses its own short range around today. Results are returned as { totalMatched, offset, limit, episodes }; default limit is 100 (pass limit and offset for other ranges). Rows omit the plot overview.",
     "effect": "read",
     "input": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",

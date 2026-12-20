@@ -226,7 +226,8 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
       group: 'read',
       description:
         'Search TheTVDB for series matching a search term. Use this to find the tvdbId ' +
-        'needed by sonarr_add_series. Does not modify the library.',
+        "needed by sonarr_add_series. Searches TheTVDB, not the user's library (use " +
+        'sonarr_list_series for that). Does not modify the library.',
       inputSchema: { term: z.string().min(1).describe('Series title to search for') },
       handler: async ({ term }) => (await client.lookupSeries(term)).map((s) => summarizeSeries(s)),
     }),
@@ -358,7 +359,8 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
       effect: 'read',
       group: 'read',
       description:
-        'List episodes airing in a date range. Pass start and end for a predictable ' +
+        "List episodes of series in the user's library airing in a date range; use this for what " +
+        'aired or came out this week. Pass start and end for a predictable ' +
         'window; if they are omitted Sonarr chooses its own short range around today. ' +
         'Results are returned as { totalMatched, offset, limit, episodes }; default limit is 100 ' +
         '(pass limit and offset for other ranges). Rows omit the plot overview.',

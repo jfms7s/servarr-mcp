@@ -85,7 +85,7 @@ export function createOverseerrTools(client: OverseerrClient): ToolDefinition[] 
       effect: 'read',
       group: 'read',
       description:
-        "Search Overseerr for movies, TV shows, and people by title. Each result's mediaInfo.status (when present) reports library/request state: 1 unknown, 2 pending, 3 processing, 4 partially available, 5 available, 6 deleted. Use the result id as mediaId for overseerr_create_request, or overseerr_get_movie/overseerr_get_tv for more details.",
+        "Search Overseerr for movies, TV shows, and people by title. Each result's mediaInfo.status (when present) reports library/request state: 1 unknown, 2 pending, 3 processing, 4 partially available, 5 available, 6 deleted. Use the result id as mediaId for overseerr_create_request, or overseerr_get_movie/overseerr_get_tv for more details. To check the library itself, use sonarr_list_series or radarr_list_movies.",
       inputSchema: {
         query: z.string().min(1).describe('Search term'),
         page: z.number().int().min(1).optional().describe('Page number, starting at 1'),
@@ -101,7 +101,8 @@ export function createOverseerrTools(client: OverseerrClient): ToolDefinition[] 
       effect: 'read',
       group: 'read',
       description:
-        'Discover popular and upcoming movies from TMDB, optionally filtered by genre id. Does not require a search term.',
+        'Discover popular movies from TMDB, optionally filtered by genre id. Does not require a search term. ' +
+        "These are TMDB titles, not the user's library: for movies in the library released in a period, use radarr_get_calendar.",
       inputSchema: {
         ...discoverInput,
       },
@@ -116,7 +117,8 @@ export function createOverseerrTools(client: OverseerrClient): ToolDefinition[] 
       effect: 'read',
       group: 'read',
       description:
-        'Discover popular and upcoming TV shows from TMDB, optionally filtered by genre id. Does not require a search term.',
+        'Discover popular TV shows from TMDB, optionally filtered by genre id. Does not require a search term. ' +
+        "These are TMDB titles, not the user's library: for library episodes that aired or came out in a period, use sonarr_get_calendar.",
       inputSchema: {
         ...discoverInput,
       },
@@ -130,7 +132,8 @@ export function createOverseerrTools(client: OverseerrClient): ToolDefinition[] 
       name: 'overseerr_get_trending',
       effect: 'read',
       group: 'read',
-      description: 'List currently trending movies and TV shows.',
+      description:
+        "List currently trending movies and TV shows on TMDB, not the user's library. For what aired or came out in the library, use sonarr_get_calendar (TV) or radarr_get_calendar (movies).",
       inputSchema: {
         page: z.number().int().min(1).optional().describe('Page number, starting at 1 (default 1)'),
       },
@@ -346,7 +349,8 @@ export function createOverseerrTools(client: OverseerrClient): ToolDefinition[] 
       name: 'overseerr_list_media',
       effect: 'read',
       group: 'read',
-      description: 'List media items known to Overseerr with their availability status.',
+      description:
+        'List media items known to Overseerr with their availability status. To check the library itself, use sonarr_list_series or radarr_list_movies.',
       inputSchema: {
         ...takeSkipInput,
         filter: z
