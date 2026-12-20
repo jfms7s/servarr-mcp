@@ -12,11 +12,13 @@ interface ArrApiErrorOptions {
  * Drops any userinfo before a base URL goes into a message. SONARR_URL and
  * friends are user-supplied and could carry credentials. loadConfig rejects
  * such a URL, but the client can be built without it, so the message must not
- * rely on that. An unparseable URL is dropped entirely rather than guessed at.
+ * rely on that. An unparseable or non-http(s) URL is dropped entirely rather than guessed at.
  */
 function safeBaseUrl(baseUrl: string): string | undefined {
   try {
     const url = new URL(baseUrl);
+    // A scheme-less "user:pass@host" parses with scheme "user:" and no userinfo to strip.
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined;
     if (!url.username && !url.password) return baseUrl;
     url.username = '';
     url.password = '';
