@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import { McpServer, type ServerContext } from '@modelcontextprotocol/server';
 import { z } from 'zod';
+import { buildInstructions } from '../instructions.js';
 import { withRequestSignal } from '../http/cancellation.js';
 import { describeError } from '../http/errors.js';
 import { buildPrompts } from '../prompts.js';
@@ -34,7 +35,11 @@ export function toolResult(
 }
 
 export function createServer(tools: ToolDefinition[]): McpServer {
-  const server = new McpServer({ name: 'servarr-mcp', version });
+  const instructions = buildInstructions(tools);
+  const server = new McpServer(
+    { name: 'servarr-mcp', version },
+    instructions ? { instructions } : undefined,
+  );
 
   for (const tool of tools) {
     server.registerTool(
