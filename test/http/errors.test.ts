@@ -51,6 +51,52 @@ describe('ArrApiError', () => {
     expect(error.message).toContain('http://sonarr.local:8989');
   });
 
+  it.each([
+    ['a username only', 'http://admin@sonarr.local:8989', 'admin'],
+    ['a password only', 'http://:hunter2@sonarr.local:8989', 'hunter2'],
+  ])('strips a base URL carrying %s', (_label, baseUrl, secret) => {
+    const error = new ArrApiError({
+      product: 'Sonarr',
+      baseUrl,
+      method: 'GET',
+      path: '/api/v3/series',
+      detail: 'connect ECONNREFUSED 10.0.0.1:8989',
+    });
+    expect(error.message).not.toContain(secret);
+    expect(error.message).not.toContain('@');
+    expect(error.message).toContain('Sonarr at http://sonarr.local:8989 ');
+  });
+
+  it.each([
+    ['does not parse', 'http://[bad'],
+    // new URL() reads this as scheme "admin:", so it has no userinfo to strip.
+    ['is not http(s)', 'admin:hunter2@sonarr.local:8989'],
+  ])('omits a base URL that %s rather than guessing at its userinfo', (_label, baseUrl) => {
+    const error = new ArrApiError({
+      product: 'Sonarr',
+      baseUrl,
+      method: 'GET',
+      path: '/api/v3/series',
+      detail: 'connect ECONNREFUSED 10.0.0.1:8989',
+    });
+    expect(error.message).toBe(
+      'Cannot reach Sonarr for GET /api/v3/series: connect ECONNREFUSED 10.0.0.1:8989',
+    );
+  });
+
+  it('names an https base URL, stripped of its userinfo', () => {
+    const error = new ArrApiError({
+      product: 'Sonarr',
+      baseUrl: 'https://admin:hunter2@sonarr.example',
+      method: 'GET',
+      path: '/api/v3/series',
+      detail: 'getaddrinfo ENOTFOUND sonarr.example',
+    });
+    expect(error.message).toBe(
+      'Cannot reach Sonarr at https://sonarr.example for GET /api/v3/series: getaddrinfo ENOTFOUND sonarr.example',
+    );
+  });
+
   it('omits the URL when it is unknown', () => {
     const error = new ArrApiError({
       product: 'Radarr',
@@ -137,6 +183,7 @@ describe('hasUserinfo', () => {
   it('detects a username or password', () => {
     expect(hasUserinfo('http://u:p@h')).toBe(true);
     expect(hasUserinfo('http://u@h')).toBe(true);
+    expect(hasUserinfo('http://:p@h')).toBe(true);
     expect(hasUserinfo('http://h:8989')).toBe(false);
     expect(hasUserinfo('not a url')).toBe(false);
   });
