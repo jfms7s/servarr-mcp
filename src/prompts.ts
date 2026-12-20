@@ -8,7 +8,7 @@ import type { ToolDefinition } from './mcp/types.js';
  * configured, a tool group that is switched off or the read-only token all narrow it the same way
  * they narrow the tools.
  */
-export interface PromptDefinition {
+interface PromptDefinition {
   name: string;
   title: string;
   description: string;
