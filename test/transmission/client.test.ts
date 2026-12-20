@@ -1,5 +1,6 @@
 import { HttpResponse, http } from 'msw';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { withRequestSignal } from '../../src/http/cancellation.js';
 import { createTransmissionClient } from '../../src/transmission/client.js';
 import { useMswServer } from '../helpers/msw.js';
 
@@ -116,7 +117,102 @@ describe('TransmissionClient', () => {
     server.use(http.post(URL, () => new HttpResponse('Unauthorized', { status: 401 })));
     const error = await secured.getTorrents(['name']).catch((e: Error) => e);
     expect((error as Error).message).toContain('Transmission returned 401');
+    expect((error as Error).message).toContain('rejected the credentials');
     expect((error as Error).message).not.toContain('hunter2');
+  });
+
+  it.each([{ username: 'user' }, { password: 'hunter2' }, { username: '', password: 'hunter2' }])(
+    'sends no Authorization header unless both username and password are set: %j',
+    async (partial) => {
+      const seen = daemon(() => ({ torrents: [] }));
+      await createTransmissionClient({ ...config, ...partial }).getTorrents(['name']);
+      expect(seen.length).toBeGreaterThan(0);
+      expect(seen.every((s) => s.auth === null)).toBe(true);
+    },
+  );
+
+  describe('when fetch is aborted', () => {
+    /** A fetch that hangs until the signal it was given aborts, then rejects like undici does. */
+    function hangingFetch() {
+      return vi.spyOn(globalThis, 'fetch').mockImplementation(
+        (_url, init) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () =>
+              reject(new Error('This operation was aborted')),
+            );
+          }),
+      );
+    }
+
+    /** Replaces the client's own timeout signal with one the test fires. */
+    function controlledTimeout() {
+      const timeout = new AbortController();
+      vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout.signal);
+      return timeout;
+    }
+
+    afterEach(() => vi.restoreAllMocks());
+
+    it('says the client cancelled the call when only the MCP cancellation fired', async () => {
+      hangingFetch();
+      controlledTimeout();
+      const cancel = new AbortController();
+      const call = withRequestSignal(cancel.signal, () =>
+        createTransmissionClient(config).getTorrents(['name']),
+      );
+      cancel.abort();
+      await expect(call).rejects.toThrow(/request cancelled by the client/);
+    });
+
+    it('says it timed out when only the timeout fired, inside a request scope', async () => {
+      hangingFetch();
+      const timeout = controlledTimeout();
+      const call = withRequestSignal(new AbortController().signal, () =>
+        createTransmissionClient(config).getTorrents(['name']),
+      );
+      timeout.abort();
+      await expect(call).rejects.toThrow(/no response within 30 s/);
+    });
+
+    it('says it timed out when no request scope is set', async () => {
+      hangingFetch();
+      const timeout = controlledTimeout();
+      const call = createTransmissionClient(config).getTorrents(['name']);
+      timeout.abort();
+      await expect(call).rejects.toThrow(/no response within 30 s/);
+    });
+
+    it('names the OS-level cause of a failed fetch', async () => {
+      const cause = new Error('connect ECONNREFUSED 10.0.0.1:9091');
+      vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('fetch failed', { cause }));
+      await expect(createTransmissionClient(config).getTorrents(['name'])).rejects.toThrow(
+        /ECONNREFUSED/,
+      );
+    });
+
+    it('names a failed fetch whose error has no cause', async () => {
+      vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('plain failure'));
+      await expect(createTransmissionClient(config).getTorrents(['name'])).rejects.toThrow(
+        /plain failure/,
+      );
+    });
+
+    it('names a failed fetch that rejects with something that is not an Error', async () => {
+      vi.spyOn(globalThis, 'fetch').mockRejectedValue('boom');
+      await expect(createTransmissionClient(config).getTorrents(['name'])).rejects.toThrow(/boom/);
+    });
+
+    it('prefers the timeout when the timeout and the cancellation both fired', async () => {
+      hangingFetch();
+      const timeout = controlledTimeout();
+      const cancel = new AbortController();
+      const call = withRequestSignal(cancel.signal, () =>
+        createTransmissionClient(config).getTorrents(['name']),
+      );
+      timeout.abort();
+      cancel.abort();
+      await expect(call).rejects.toThrow(/no response within 30 s/);
+    });
   });
 
   it('names the status when the daemon answers with an error status', async () => {
@@ -124,6 +220,55 @@ describe('TransmissionClient', () => {
     await expect(createTransmissionClient(config).getTorrents(['name'])).rejects.toThrow(
       /Transmission returned 500 .*unexpected HTTP status for torrent-get/,
     );
+  });
+
+  it('returns no torrents when a successful reply carries no arguments', async () => {
+    server.use(http.post(URL, () => HttpResponse.json({ result: 'success' })));
+    await expect(createTransmissionClient(config).getTorrents(['name'])).resolves.toEqual([]);
+  });
+
+  it('reports a non-string result, cut to 200 characters', async () => {
+    server.use(http.post(URL, () => HttpResponse.json({ result: 42 })));
+    await expect(createTransmissionClient(config).getTorrents(['name'])).rejects.toThrow(
+      /torrent-get failed: 42$/,
+    );
+    server.use(http.post(URL, () => HttpResponse.json({ result: 'x'.repeat(300) })));
+    await expect(createTransmissionClient(config).getTorrents(['name'])).rejects.toThrow(
+      new RegExp(`torrent-get failed: ${'x'.repeat(200)}$`),
+    );
+  });
+
+  describe('response bodies it does not read', () => {
+    /** A response whose body stream reports when it is cancelled. */
+    function trackedResponse(status: number, headers?: Record<string, string>) {
+      const cancelled = vi.fn();
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('ignored'));
+        },
+        cancel: cancelled,
+      });
+      return { response: new Response(body, { status, headers }), cancelled };
+    }
+
+    afterEach(() => vi.restoreAllMocks());
+
+    it.each([
+      ['a 401', 401, undefined],
+      ['a 500', 500, undefined],
+      ['a 409 that is retried', 409, { 'X-Transmission-Session-Id': 's1' }],
+      ['a 409 that is refused', 409, undefined],
+    ])('cancels the body of %s', async (_name, status, headers) => {
+      const tracked = trackedResponse(status, headers);
+      const retried = trackedResponse(401);
+      vi.spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(tracked.response)
+        .mockResolvedValue(retried.response);
+      await createTransmissionClient(config)
+        .getTorrents(['name'])
+        .catch(() => undefined);
+      await vi.waitFor(() => expect(tracked.cancelled).toHaveBeenCalled());
+    });
   });
 
   it('rejects a body that is not JSON', async () => {

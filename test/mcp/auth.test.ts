@@ -34,6 +34,22 @@ describe('authorize with one token', () => {
   it('accepts a case-insensitive scheme', () => {
     expect(isAuthorized('bearer s3cret', 's3cret')).toBe(true);
   });
+
+  it('trims the header and accepts any run of whitespace after the scheme', () => {
+    expect(isAuthorized('  Bearer s3cret  ', 's3cret')).toBe(true);
+    expect(isAuthorized('Bearer   s3cret', 's3cret')).toBe(true);
+    expect(isAuthorized('Bearer\ts3cret', 's3cret')).toBe(true);
+  });
+
+  it('only reads the scheme at the start of the header', () => {
+    expect(isAuthorized('Basic Bearer s3cret', 's3cret')).toBe(false);
+    expect(isAuthorized('xBearer s3cret', 's3cret')).toBe(false);
+  });
+
+  it('rejects a header whose token continues onto a second line', () => {
+    expect(isAuthorized('Bearer s3cret\nextra', 's3cret')).toBe(false);
+    expect(isAuthorized('Bearer s3cret\nextra', 's3cret\nextra')).toBe(false);
+  });
 });
 
 describe('bearerAuth', () => {

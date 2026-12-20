@@ -185,5 +185,17 @@ describe('Sonarr library cache', () => {
       await client.listSeries();
       expect(seriesGets).toBe(2);
     });
+
+    it.each([
+      ['a library command that is only queued', 'RescanSeries', 'queued'],
+      ['a library command that is running', 'RescanSeries', 'started'],
+      ['a completed command that does not change the library', 'SeriesSearch', 'completed'],
+    ])('polling %s keeps the cache', async (_label, name, status) => {
+      server.use(http.get(url('/command/7'), () => HttpResponse.json({ id: 7, name, status })));
+      await client.listSeries();
+      await client.getCommand(7);
+      await client.listSeries();
+      expect(seriesGets).toBe(1);
+    });
   });
 });

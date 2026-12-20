@@ -82,6 +82,12 @@ describe('parseGuid and titleKey', () => {
     expect(parseGuid(null)).toEqual({});
   });
 
+  it('reads an id only when the guid starts with it or the agent prefix', () => {
+    expect(parseGuid('local://tmdb://5')).toEqual({});
+    expect(parseGuid('x com.plexapp.agents.themoviedb://5')).toEqual({});
+    expect(parseGuid('com.plexapp.agents.other://tvdb://5')).toEqual({});
+  });
+
   it('normalises accents, case and punctuation, and needs a year', () => {
     expect(titleKey('Amélie', 2001)).toBe(titleKey('amelie', 2001));
     expect(titleKey('Tom & Jerry!', 1990)).toBe('tom and jerry|1990');
@@ -156,6 +162,46 @@ describe('buildCleanupReport', () => {
     expect(report.totalItems).toBe(3);
     expect(report.totalBytes).toBe((90 + 60 + 8) * GIB);
     expect(report.unmatched).toEqual([]);
+  });
+
+  it('falls back to the title when the external id is not in the arr', async () => {
+    const clients = clientsFor(
+      [
+        { rating_key: 1, title: 'Dune', year: 2021, guid: 'tmdb://424242', last_played: null },
+        { rating_key: 2, title: 'Nowhere', year: 2000, guid: 'tmdb://535353', last_played: null },
+      ],
+      [
+        {
+          rating_key: 3,
+          title: 'Andor',
+          year: 2022,
+          guid: 'tvdb://1',
+          last_played: null,
+        },
+      ],
+    );
+    const report = await buildCleanupReport(clients, options);
+
+    expect(report.items.map((row) => [row.arr, row.arrId, row.matchedBy])).toEqual([
+      ['sonarr', 20, 'title'],
+      ['radarr', 10, 'title'],
+    ]);
+    expect(report.unmatched.map((row) => [row.title, row.reason])).toEqual([
+      ['Nowhere', 'not found in Radarr by id or title and year'],
+    ]);
+  });
+
+  it('does not guess between two arr items with the same title and year', async () => {
+    const clients = clientsFor([
+      { rating_key: 1, title: 'Twin', year: 2010, guid: 'plex://movie/t', last_played: null },
+      { rating_key: 2, title: 'Twin', year: 2010, guid: 'tmdb://502', last_played: null },
+    ]);
+    const report = await buildCleanupReport(clients, { ...options, mediaType: 'movie' });
+
+    expect(report.items.map((row) => [row.arrId, row.matchedBy])).toEqual([[15, 'tmdb']]);
+    expect(report.unmatched.map((row) => row.reason)).toEqual([
+      'title and year match more than one item',
+    ]);
   });
 
   it('leaves out items below minSizeGb', async () => {

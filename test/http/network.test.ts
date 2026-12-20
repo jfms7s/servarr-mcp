@@ -158,6 +158,23 @@ describe('createArrClient timeouts', () => {
     expect(error.message).not.toContain(baseUrl);
   });
 
+  it('reports a cancellation, not a timeout, when the body stalls and the MCP client cancels', async () => {
+    const baseUrl = await listen(
+      http.createServer((_req, res) => {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.write('{"ok":');
+      }),
+    );
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 100);
+    const error = (await withRequestSignal(controller.signal, () =>
+      client(baseUrl, 10_000).get('/series'),
+    ).catch((e: unknown) => e)) as ArrApiError;
+    expect(error).toBeInstanceOf(ArrApiError);
+    expect(error.status).toBeUndefined();
+    expect(error.detail).toBe('request cancelled by the client');
+  });
+
   it('still succeeds for a slow server within the timeout', async () => {
     const baseUrl = await listen(delayedJson(50));
     await expect(client(baseUrl, 1_000).get('/series')).resolves.toEqual({ ok: true });

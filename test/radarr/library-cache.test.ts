@@ -205,5 +205,17 @@ describe('Radarr library cache', () => {
       await client.listMovies();
       expect(movieGets).toBe(1);
     });
+
+    it.each([
+      ['a library command that is only queued', 'RescanMovie', 'queued'],
+      ['a library command that is running', 'RescanMovie', 'started'],
+      ['a completed command that does not change the library', 'MoviesSearch', 'completed'],
+    ])('polling %s keeps the cache', async (_label, name, status) => {
+      server.use(http.get(url('/command/7'), () => HttpResponse.json({ id: 7, name, status })));
+      await client.listMovies();
+      await client.getCommand(7);
+      await client.listMovies();
+      expect(movieGets).toBe(1);
+    });
   });
 });

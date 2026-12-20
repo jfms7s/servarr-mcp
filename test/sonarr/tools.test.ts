@@ -407,6 +407,51 @@ describe('createSonarrTools', () => {
     );
   });
 
+  describe('update_series merge', () => {
+    const current = {
+      id: 5,
+      title: 'Test Series',
+      year: 2020,
+      status: 'continuing',
+      monitored: true,
+      qualityProfileId: 4,
+      seasonFolder: true,
+      seriesType: 'standard',
+      monitorNewItems: 'all',
+      rootFolderPath: '/tv',
+      path: '/tv/Test Series',
+      tags: [3],
+      seasons: [],
+    };
+    const setup = () => {
+      const getSeries = vi.fn().mockResolvedValue(current);
+      const updateSeries = vi.fn().mockResolvedValue(current);
+      return {
+        updateSeries,
+        update: toolsFor({ getSeries, updateSeries })('sonarr_update_series'),
+      };
+    };
+
+    it('keeps every current field the caller did not pass', async () => {
+      const { update, updateSeries } = setup();
+      await update.handler({ seriesId: 5 });
+      expect(updateSeries.mock.calls[0]?.[1]).toEqual(current);
+    });
+
+    it.each([
+      ['monitored', false],
+      ['qualityProfileId', 9],
+      ['seasonFolder', false],
+      ['seriesType', 'anime'],
+      ['monitorNewItems', 'none'],
+      ['tags', []],
+    ])('changes only %s when it is the only one passed', async (field, value) => {
+      const { update, updateSeries } = setup();
+      await update.handler({ seriesId: 5, [field]: value });
+      expect(updateSeries.mock.calls[0]?.[1]).toEqual({ ...current, [field]: value });
+    });
+  });
+
   it('search_releases requires either episodeId alone or seriesId+seasonNumber together', async () => {
     const searchReleases = vi.fn().mockResolvedValue([]);
     const get = toolsFor({ searchReleases });
