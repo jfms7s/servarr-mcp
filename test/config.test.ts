@@ -201,18 +201,33 @@ describe('loadConfig', () => {
     },
   );
 
+  it('rejects a url that only mentions http:// after its start', () => {
+    // `http:h/...` parses as http://h/..., so only the raw value's start tells it apart.
+    const load = () => loadConfig({ SONARR_URL: 'http:h/http://x', SONARR_API_KEY: 'k' });
+    expect(load).toThrow(/must start with http:\/\/ or https:\/\//);
+  });
+
   it.each(['HTTPS://h:8989/sonarr', 'http://[::1]:8989'])('accepts %s', (url) => {
     expect(loadConfig({ SONARR_URL: url, SONARR_API_KEY: 'k' }).sonarr).toBeDefined();
   });
 
-  it.each(['http://h/sonarr?x=1', 'http://h/#a', 'http://h/sonarr?', 'http://h/#'])(
-    'rejects a url with a query string or fragment: %s',
-    (url) => {
-      expect(() => loadConfig({ SONARR_URL: url, SONARR_API_KEY: 'k' })).toThrow(
-        /must not contain a query string or fragment/,
-      );
-    },
-  );
+  it.each([
+    'http://h/sonarr?x=1',
+    'http://h/#a',
+    'http://h/sonarr?',
+    'http://h/#',
+    'http://h:8989?x=1',
+    'http://h:8989#a',
+  ])('rejects a url with a query string or fragment: %s', (url) => {
+    expect(() => loadConfig({ SONARR_URL: url, SONARR_API_KEY: 'k' })).toThrow(
+      /must not contain a query string or fragment/,
+    );
+  });
+
+  it('trims every trailing slash from the base url', () => {
+    const config = loadConfig({ SONARR_URL: 'http://h:8989//', SONARR_API_KEY: 'k' });
+    expect(config.sonarr?.baseUrl).toBe('http://h:8989');
+  });
 
   it('accepts a url with a path and trims its trailing slash', () => {
     const config = loadConfig({ SONARR_URL: 'http://h:8989/sonarr/', SONARR_API_KEY: 'k' });
@@ -330,9 +345,34 @@ describe('loadConfig', () => {
     expect(loadConfig({ ...base, SERVARR_MCP_PORT: '8080' }).port).toBe(8080);
   });
 
+  it('trims the transport', () => {
+    const config = loadConfig({
+      ...base,
+      SERVARR_MCP_TRANSPORT: ' http ',
+      SERVARR_MCP_TOKEN: 'x'.repeat(32),
+    });
+    expect(config.transport).toBe('http');
+  });
+
+  it('trims the port', () => {
+    expect(loadConfig({ ...base, SERVARR_MCP_PORT: ' 8080 ' }).port).toBe(8080);
+  });
+
+  it.each(['1', '65535'])('accepts the port at its bound: %s', (port) => {
+    expect(loadConfig({ ...base, SERVARR_MCP_PORT: port }).port).toBe(Number(port));
+  });
+
+  it.each(['0', '65536'])('rejects the port just outside its bounds: %s', (port) => {
+    expect(() => loadConfig({ ...base, SERVARR_MCP_PORT: port })).toThrow(
+      `SERVARR_MCP_PORT must be an integer between 1 and 65535 (got: ${port})`,
+    );
+  });
+
   describe('Transmission', () => {
     it('is configured by its URL alone, with no key', () => {
-      expect(loadConfig({ TRANSMISSION_URL: 'http://transmission:9091/' }).transmission).toEqual({
+      expect(
+        loadConfig({ TRANSMISSION_URL: 'http://transmission:9091/' }).transmission,
+      ).toStrictEqual({
         baseUrl: 'http://transmission:9091',
         apiKey: '',
       });
@@ -387,6 +427,16 @@ describe('loadConfig', () => {
           TRANSMISSION_PASSWORD: 'p',
         }),
       ).toThrow(/must not contain a colon/);
+    });
+
+    it('only rejects /transmission or /transmission/rpc as the last path segments', () => {
+      for (const path of ['/transmission-ui', '/transmission/rpc/extra', '/transmissions'])
+        expect(loadConfig({ TRANSMISSION_URL: `http://t:9091${path}` }).transmission?.baseUrl).toBe(
+          `http://t:9091${path}`,
+        );
+      expect(() =>
+        loadConfig({ TRANSMISSION_URL: 'http://t:9091/proxy/transmission/rpc/' }),
+      ).toThrow(/base URL/);
     });
 
     it('rejects a URL that already ends in /transmission/rpc, and keeps a reverse-proxy prefix', () => {
