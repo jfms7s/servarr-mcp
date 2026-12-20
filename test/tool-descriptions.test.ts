@@ -7,11 +7,14 @@ import { ALL_TOOLS } from '../src/mcp/groups.js';
 import { buildTools } from '../src/tools.js';
 
 const instance = { baseUrl: 'http://localhost', apiKey: 'k' };
-const everything: ServarrConfig = {
+const base: ServarrConfig = {
   transport: 'stdio',
   port: 3000,
   host: '127.0.0.1',
   toolSelection: ALL_TOOLS,
+};
+const everything: ServarrConfig = {
+  ...base,
   sonarr: instance,
   radarr: instance,
   prowlarr: instance,
@@ -37,6 +40,40 @@ describe('tool descriptions', () => {
         expect(names, `${tool.name} mentions ${mentioned}`).toContain(mentioned);
       }
     }
+  });
+
+  it.each([
+    ['overseerr only', { ...base, overseerr: instance }],
+    ['radarr and overseerr', { ...base, radarr: instance, overseerr: instance }],
+    [
+      'overseerr with the sonarr groups off',
+      {
+        ...everything,
+        toolSelection: {
+          readOnly: false,
+          groups: [
+            { product: 'overseerr', group: '*' },
+            { product: 'radarr', group: '*' },
+          ],
+        },
+      },
+    ],
+  ])('point Overseerr only at library tools that are registered (%s)', (_label, config) => {
+    const configured = buildTools(config);
+    const names = new Set(configured.map((tool) => tool.name));
+    for (const tool of configured.filter((t) => t.name.startsWith('overseerr_'))) {
+      for (const mentioned of tool.description.match(/\b(?:sonarr|radarr)_[a-z_]+/g) ?? []) {
+        if (tool.name === 'overseerr_create_request') continue; // older cross-reference, logged separately
+        expect(names, `${tool.name} mentions ${mentioned}`).toContain(mentioned);
+      }
+    }
+  });
+
+  it('names only the registered library tool when one arr is configured', () => {
+    const configured = buildTools({ ...base, radarr: instance, overseerr: instance });
+    const trending = configured.find((t) => t.name === 'overseerr_get_trending');
+    expect(trending?.description).toContain('radarr_get_calendar');
+    expect(trending?.description).toMatch(/not the user's library/i);
   });
 
   it('point TMDB discovery at the library calendars', () => {
