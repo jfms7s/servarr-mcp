@@ -2,6 +2,7 @@ import { CROSS_PRODUCT, type ServarrConfig } from './config.js';
 import { filterTools, isReadTool } from './mcp/groups.js';
 import type { ToolDefinition } from './mcp/types.js';
 import { PRODUCTS, type ProductClients } from './products.js';
+import { withSeeAlso } from './see-also.js';
 import { createWorkflowTools } from './workflows/tools.js';
 
 interface OwnedTool {
@@ -28,7 +29,8 @@ export function buildToolSets(config: ServarrConfig): ToolSets {
   // After the products: the cross-product tools take the clients the factories recorded.
   for (const tool of createWorkflowTools(clients)) owned.push({ product: CROSS_PRODUCT, tool });
 
-  const full = filterTools(owned, config.toolSelection);
+  // After filtering, so a see-also sentence names only tools that survived it.
+  const full = withSeeAlso(filterTools(owned, config.toolSelection));
   return { available: owned.length, full, readOnly: full.filter(isReadTool) };
 }
 

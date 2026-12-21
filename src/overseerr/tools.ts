@@ -101,7 +101,8 @@ export function createOverseerrTools(client: OverseerrClient): ToolDefinition[] 
       effect: 'read',
       group: 'read',
       description:
-        'Discover popular and upcoming movies from TMDB, optionally filtered by genre id. Does not require a search term.',
+        'Discover popular movies from TMDB, optionally filtered by genre id. Does not require a search term. ' +
+        "These are TMDB titles, not the user's library.",
       inputSchema: {
         ...discoverInput,
       },
@@ -116,7 +117,8 @@ export function createOverseerrTools(client: OverseerrClient): ToolDefinition[] 
       effect: 'read',
       group: 'read',
       description:
-        'Discover popular and upcoming TV shows from TMDB, optionally filtered by genre id. Does not require a search term.',
+        'Discover popular TV shows from TMDB, optionally filtered by genre id. Does not require a search term. ' +
+        "These are TMDB titles, not the user's library.",
       inputSchema: {
         ...discoverInput,
       },
@@ -130,7 +132,7 @@ export function createOverseerrTools(client: OverseerrClient): ToolDefinition[] 
       name: 'overseerr_get_trending',
       effect: 'read',
       group: 'read',
-      description: 'List currently trending movies and TV shows.',
+      description: "List currently trending movies and TV shows on TMDB, not the user's library.",
       inputSchema: {
         page: z.number().int().min(1).optional().describe('Page number, starting at 1 (default 1)'),
       },

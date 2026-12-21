@@ -1,21 +1,15 @@
 import { readFileSync } from 'node:fs';
-import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { ArrApiError } from '../../src/http/errors.js';
 import { currentRequestSignal } from '../../src/http/cancellation.js';
 import { ALL_TOOLS } from '../../src/mcp/groups.js';
-import { createServer, toolResult } from '../../src/mcp/server.js';
+import { toolResult } from '../../src/mcp/server.js';
 import { defineTool } from '../../src/mcp/types.js';
 import { buildTools } from '../../src/tools.js';
+import { connectClient } from '../helpers/mcp-client.js';
 
-async function connect(tools: Parameters<typeof createServer>[0]) {
-  const server = createServer(tools);
-  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  const client = new Client({ name: 'test', version: '0.0.0' });
-  await Promise.all([client.connect(clientTransport), server.connect(serverTransport)]);
-  return client;
-}
+const connect = connectClient;
 
 const echoTool = defineTool({
   name: 'sonarr_echo',

@@ -435,6 +435,10 @@ The server also offers three MCP prompts for recurring chores. Claude Code lists
 
 Prompts are built from the tools the server registers, so they follow `SERVARR_MCP_TOOL_GROUPS`, `SERVARR_MCP_READ_ONLY` and the read-only token: a prompt names only tools that session has, and with no write tools it proposes fixes for you to make instead. The server offers no MCP resources.
 
+### Server instructions
+
+When a client connects, the server also sends MCP `instructions`: a few lines telling the model which product answers which kind of question. Sonarr and Radarr hold your library and calendars. Overseerr is TMDB discovery and requests, not the library. Downloads are in the queue tools and Transmission, and anything that changes something needs your confirmation. They are built from the same tool list as the prompts, so they name only tools that session has. Open WebUI adds them to the system prompt of every chat that uses the server; Claude clients pass them to the model too.
+
 ## Finding Your API Key
 
 In each application's web UI:

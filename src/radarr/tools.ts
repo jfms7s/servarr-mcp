@@ -185,7 +185,8 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
       group: 'read',
       description:
         'Search TMDB for movies matching a search term. Use this to find the tmdbId needed ' +
-        'by radarr_add_movie. Does not modify the library.',
+        "by radarr_add_movie. Searches TMDB, not the user's library (use radarr_list_movies " +
+        'for that). Does not modify the library.',
       inputSchema: { term: z.string().min(1).describe('Movie title to search for') },
       handler: async ({ term }) => (await client.lookupMovie(term)).map((m) => summarizeMovie(m)),
     }),
@@ -456,7 +457,8 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
       effect: 'read',
       group: 'read',
       description:
-        'List movies with releases in a date range. Pass start and end for a predictable ' +
+        "List movies in the user's library with releases in a date range; use this for what came " +
+        'out this week. Pass start and end for a predictable ' +
         'window; if they are omitted Radarr chooses its own short range around today. ' +
         'Use this to see upcoming releases. Results are returned as { totalMatched, offset, limit, movies }; ' +
         'default limit is 100 (pass limit and offset for other ranges). Rows omit the plot overview.',

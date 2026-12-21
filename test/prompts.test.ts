@@ -1,10 +1,9 @@
-import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { describe, expect, it } from 'vitest';
 import type { ServarrConfig } from '../src/config.js';
 import { ALL_TOOLS, type ToolSelection } from '../src/mcp/groups.js';
-import { createServer } from '../src/mcp/server.js';
 import { buildPrompts } from '../src/prompts.js';
 import { buildToolSets, buildTools } from '../src/tools.js';
+import { connectClient } from './helpers/mcp-client.js';
 
 const instance = { baseUrl: 'http://localhost', apiKey: 'k' };
 const base: ServarrConfig = {
@@ -26,12 +25,8 @@ const everything: ServarrConfig = {
 const TOOL_NAME = /\b(?:sonarr|radarr|prowlarr|overseerr|tautulli|transmission|servarr)_[a-z_]+/g;
 const NOW = new Date('2026-12-20T10:00:00Z');
 
-async function connect(config: ServarrConfig) {
-  const server = createServer(buildTools(config));
-  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  const client = new Client({ name: 'test', version: '0.0.0' });
-  await Promise.all([client.connect(clientTransport), server.connect(serverTransport)]);
-  return client;
+function connect(config: ServarrConfig) {
+  return connectClient(buildTools(config));
 }
 
 function promptNames(config: ServarrConfig): string[] {
