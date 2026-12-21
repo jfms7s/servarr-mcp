@@ -10,56 +10,67 @@ import type { ToolDefinition } from './mcp/types.js';
  * the tools it names are there: an unconfigured product, a switched-off group or the read-only
  * token narrow it the same way they narrow the tools.
  */
+
+/** One routing line: rendered with the `tools` that are registered, skipped when there are none. */
+interface Route {
+  tools: string[];
+  render: (present: string[]) => string;
+}
+
+const ARR_LIBRARY: Record<string, string> = {
+  sonarr_get_calendar: "Sonarr holds the user's TV shows",
+  radarr_get_calendar: "Radarr holds the user's movies",
+};
+
+function either(names: string[]): string {
+  return names.map((name) => `\`${name}\``).join(' or ');
+}
+
+const ROUTES: Route[] = [
+  {
+    tools: ['sonarr_get_calendar', 'radarr_get_calendar'],
+    render: (present) =>
+      `${present.map((name) => ARR_LIBRARY[name]).join('; ')}. For what aired, is airing or ` +
+      `came out in a period, call ${either(present)} with explicit start and end dates.`,
+  },
+  {
+    tools: ['sonarr_list_series', 'radarr_list_movies'],
+    render: (present) => `For what is in the library ("do I have X"), call ${either(present)}.`,
+  },
+  {
+    tools: ['overseerr_search'],
+    render: () =>
+      'Overseerr is TMDB discovery and requests: use the `overseerr_*` tools (start with ' +
+      '`overseerr_search`) to find titles not in the library, see trending titles, or file ' +
+      'and manage requests. Not for library or calendar questions.',
+  },
+  {
+    tools: ['sonarr_get_queue', 'radarr_get_queue'],
+    render: (present) => `For downloads in progress, call ${either(present)}.`,
+  },
+  {
+    tools: ['transmission_list_torrents'],
+    render: () => 'For torrent state, call `transmission_list_torrents`.',
+  },
+  {
+    tools: ['prowlarr_list_indexers'],
+    render: () => 'Prowlarr manages the indexers (`prowlarr_*` tools).',
+  },
+  {
+    tools: ['servarr_trace_title'],
+    render: () => 'For why a title has not downloaded, call `servarr_trace_title`.',
+  },
+];
+
+const CONFIRM = 'Ask the user before calling any tool that adds, changes or deletes something.';
+
 export function buildInstructions(tools: ToolDefinition[]): string | undefined {
   const names = new Set(tools.map((tool) => tool.name));
-  const present = (...candidates: string[]) => candidates.filter((name) => names.has(name));
-  const either = (items: string[]) => items.map((item) => `\`${item}\``).join(' or ');
-  const lines: string[] = [];
-
-  const calendars = present('sonarr_get_calendar', 'radarr_get_calendar');
-  if (calendars.length > 0) {
-    const libraryOf = [
-      names.has('sonarr_get_calendar') ? "Sonarr holds the user's TV shows" : undefined,
-      names.has('radarr_get_calendar') ? "Radarr holds the user's movies" : undefined,
-    ].filter((part) => part !== undefined);
-    lines.push(
-      `${libraryOf.join('; ')}. For what aired, is airing or came out in a period, ` +
-        `call ${either(calendars)} with explicit start and end dates.`,
-    );
-  }
-
-  const libraries = present('sonarr_list_series', 'radarr_list_movies');
-  if (libraries.length > 0) {
-    lines.push(`For what is in the library ("do I have X"), call ${either(libraries)}.`);
-  }
-
-  if (names.has('overseerr_search')) {
-    lines.push(
-      'Overseerr is TMDB discovery and requests: use the `overseerr_*` tools (start with ' +
-        '`overseerr_search`) to find titles not in the library, see trending titles, or file ' +
-        'and manage requests. Not for library or calendar questions.',
-    );
-  }
-
-  const queues = present('sonarr_get_queue', 'radarr_get_queue');
-  if (queues.length > 0) lines.push(`For downloads in progress, call ${either(queues)}.`);
-  if (names.has('transmission_list_torrents')) {
-    lines.push('For torrent state, call `transmission_list_torrents`.');
-  }
-
-  if (names.has('prowlarr_list_indexers')) {
-    lines.push('Prowlarr manages the indexers (`prowlarr_*` tools).');
-  }
-
-  if (names.has('servarr_trace_title')) {
-    lines.push('For why a title has not downloaded, call `servarr_trace_title`.');
-  }
-
+  const lines = ROUTES.flatMap((route) => {
+    const present = route.tools.filter((name) => names.has(name));
+    return present.length > 0 ? [route.render(present)] : [];
+  });
   if (lines.length === 0) return undefined;
-
-  if (tools.some((tool) => tool.effect !== 'read')) {
-    lines.push('Ask the user before calling any tool that adds, changes or deletes something.');
-  }
-
+  if (tools.some((tool) => tool.effect !== 'read')) lines.push(CONFIRM);
   return ['servarr-mcp: which tool to use.', ...lines.map((line) => `- ${line}`)].join('\n');
 }

@@ -1,31 +1,18 @@
-import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { describe, expect, it } from 'vitest';
 import type { ServarrConfig } from '../src/config.js';
 import { buildInstructions } from '../src/instructions.js';
 import { ALL_TOOLS } from '../src/mcp/groups.js';
-import { createServer } from '../src/mcp/server.js';
 import { buildTools } from '../src/tools.js';
+import {
+  TOOL_NAME,
+  baseConfig as base,
+  everythingConfig as everything,
+  instance,
+} from './helpers/config.js';
+import { connectClient } from './helpers/mcp-client.js';
 
-const instance = { baseUrl: 'http://localhost', apiKey: 'k' };
-const base: ServarrConfig = {
-  transport: 'stdio',
-  port: 3000,
-  host: '127.0.0.1',
-  toolSelection: ALL_TOOLS,
-};
-const everything: ServarrConfig = {
-  ...base,
-  sonarr: instance,
-  radarr: instance,
-  prowlarr: instance,
-  overseerr: instance,
-  tautulli: instance,
-  transmission: { baseUrl: 'http://localhost', apiKey: '' },
-};
 const readOnly: ServarrConfig = { ...everything, toolSelection: { ...ALL_TOOLS, readOnly: true } };
 const overseerrOnly: ServarrConfig = { ...base, overseerr: instance };
-
-const TOOL_NAME = /\b(?:sonarr|radarr|prowlarr|overseerr|tautulli|transmission|servarr)_[a-z_]+/g;
 
 function instructionsFor(config: ServarrConfig): string {
   const text = buildInstructions(buildTools(config));
@@ -33,12 +20,8 @@ function instructionsFor(config: ServarrConfig): string {
   return text;
 }
 
-async function connect(config: ServarrConfig) {
-  const server = createServer(buildTools(config));
-  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  const client = new Client({ name: 'test', version: '0.0.0' });
-  await Promise.all([client.connect(clientTransport), server.connect(serverTransport)]);
-  return client;
+function connect(config: ServarrConfig) {
+  return connectClient(buildTools(config));
 }
 
 describe('buildInstructions', () => {

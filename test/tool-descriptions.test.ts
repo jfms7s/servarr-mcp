@@ -2,34 +2,19 @@
 // requests) overlaps Sonarr/Radarr (the user's library), each side names the other, so a small
 // model asked "what came out this week" reaches for the library calendar, not TMDB discovery.
 import { describe, expect, it } from 'vitest';
-import type { ServarrConfig } from '../src/config.js';
-import { ALL_TOOLS } from '../src/mcp/groups.js';
 import { buildTools } from '../src/tools.js';
-
-const instance = { baseUrl: 'http://localhost', apiKey: 'k' };
-const base: ServarrConfig = {
-  transport: 'stdio',
-  port: 3000,
-  host: '127.0.0.1',
-  toolSelection: ALL_TOOLS,
-};
-const everything: ServarrConfig = {
-  ...base,
-  sonarr: instance,
-  radarr: instance,
-  prowlarr: instance,
-  overseerr: instance,
-  tautulli: instance,
-  transmission: { baseUrl: 'http://localhost', apiKey: '' },
-};
+import {
+  TOOL_NAME,
+  baseConfig as base,
+  everythingConfig as everything,
+  instance,
+} from './helpers/config.js';
+import { findTool } from './helpers/tools.js';
 
 const tools = buildTools(everything);
-const TOOL_NAME = /\b(?:sonarr|radarr|prowlarr|overseerr|tautulli|transmission|servarr)_[a-z_]+/g;
 
 function descriptionOf(name: string): string {
-  const tool = tools.find((t) => t.name === name);
-  if (!tool) throw new Error(`no tool ${name}`);
-  return tool.description;
+  return findTool(tools, name).description;
 }
 
 describe('tool descriptions', () => {
