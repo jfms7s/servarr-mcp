@@ -1,5 +1,24 @@
 # Changelog
 
+## v2.1.0 (2026-12-21)
+
+MCP prompts and server instructions, Sonarr monitoring controls, and descriptions that steer models to the library tools. No breaking changes; tool names and counts are unchanged.
+
+### Added
+
+- Server instructions: at initialize the server sends MCP `instructions`, a few lines on which product answers which question. Sonarr/Radarr are the library and its calendars, Overseerr is TMDB discovery and requests, downloads are in the queues and Transmission, and the model asks before anything that changes something. They are built from the registered tools, so tool groups, the read-only mode and the read-only token narrow them. Open WebUI adds them to the system prompt of every chat using the server.
+- MCP prompts `queue-triage`, `whats-on-this-week` and `free-up-space`, built from the registered tools (Claude Code lists them as slash commands).
+- `sonarr_add_series` takes `monitor`, `seriesType` and `monitorNewItems`; `sonarr_update_series` takes `seasons` (per-season monitored flags, validated before the update) and `monitorNewItems`.
+
+### Changed
+
+- Tool descriptions: Overseerr's discover, trending, search and media tools say they are TMDB, not the user's library, and name the Sonarr/Radarr tool to use instead, only when that tool is registered. The Sonarr/Radarr calendars say they answer what came out this week, and the arr lookups say they search TheTVDB/TMDB, not the library.
+- Images are built and pushed only for `v*` tags; `latest` is the newest release.
+
+### Fixed
+
+- An error message no longer includes a base URL that is not http(s) (for example `admin:hunter2@host`), which could leak a password. `loadConfig` already rejected such URLs.
+
 ## v2.0.0 (2026-12-18)
 
 Tool groups, a read-only mode and an optional read-only token; with none of the new settings, every tool is registered as before. A major release because `radarr_import_folder` and `sonarr_import_folder` now import nothing without `confirm: true`: callers that imported a folder in one call get a preview instead.
