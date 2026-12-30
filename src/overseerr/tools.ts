@@ -26,6 +26,12 @@ const takeSkipInput = {
   skip: z.number().int().min(0).optional().describe('Results to skip, for pagination'),
 };
 
+// A refinement rather than z.iso.date() itself, which would put its 200-character pattern into the
+// schema every model reads.
+const isoDate = z
+  .string()
+  .refine((value) => z.iso.date().safeParse(value).success, 'Must be a real date as YYYY-MM-DD');
+
 const discoverInput = {
   page: z.number().int().min(1).optional().describe('Page number, starting at 1 (default 1)'),
   genre: z.string().optional().describe('TMDB genre id'),
@@ -101,10 +107,16 @@ export function createOverseerrTools(client: OverseerrClient): ToolDefinition[] 
       effect: 'read',
       group: 'read',
       description:
-        'Discover popular movies from TMDB, optionally filtered by genre id. Does not require a search term. ' +
+        'Discover popular movies from TMDB, most popular first, optionally filtered by genre id and release date. ' +
+        'Does not require a search term. For the movies of one month, pass its first and last day as releaseDateFrom ' +
+        'and releaseDateTo. The date is the first release anywhere, in cinemas or on streaming, so it can differ per country. ' +
         "These are TMDB titles, not the user's library.",
       inputSchema: {
         ...discoverInput,
+        releaseDateFrom: isoDate.optional().describe('Released on or after this date, YYYY-MM-DD'),
+        releaseDateTo: isoDate
+          .optional()
+          .describe('Released on or before this date (inclusive), YYYY-MM-DD'),
       },
       handler: async (args) => {
         const result = await client.discoverMovies(args);

@@ -46,6 +46,18 @@ describe('createOverseerrTools', () => {
     expect(discoverMovies).toHaveBeenCalledWith({ page: 1, genre: '28' });
   });
 
+  it.each([
+    ['2027-01-31', true],
+    ['2027-02-30', false],
+    ['January 2027', false],
+    ['2027-01-31T00:00:00Z', false],
+    ['', false],
+  ])('checks the release dates of discover_movies: %j', (date, valid) => {
+    const input = z.object(toolsFor({})('overseerr_discover_movies').inputSchema);
+    expect(input.safeParse({ releaseDateFrom: date }).success).toBe(valid);
+    expect(input.safeParse({ releaseDateTo: date }).success).toBe(valid);
+  });
+
   it('discovers tv', async () => {
     const discoverTv = vi
       .fn()

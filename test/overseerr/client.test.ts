@@ -344,6 +344,28 @@ describe('OverseerrClient', () => {
     expect(seen.language).toBe('es');
   });
 
+  it.each([
+    [
+      { releaseDateFrom: '2027-01-01', releaseDateTo: '2027-01-31' },
+      { primaryReleaseDateGte: '2027-01-01', primaryReleaseDateLte: '2027-01-31' },
+    ],
+    [{ releaseDateFrom: '2027-01-01' }, { primaryReleaseDateGte: '2027-01-01' }],
+    [
+      { releaseDateTo: '2027-01-31', page: 2 },
+      { primaryReleaseDateLte: '2027-01-31', page: '2' },
+    ],
+  ])('sends movie release dates %o under the names Overseerr uses', async (options, expected) => {
+    let query: Record<string, string> = {};
+    server.use(
+      http.get(url('/discover/movies'), ({ request }) => {
+        query = Object.fromEntries(new URL(request.url).searchParams);
+        return HttpResponse.json({ page: 1, totalPages: 1, totalResults: 0, results: [] });
+      }),
+    );
+    await client.discoverMovies(options);
+    expect(query).toEqual(expected);
+  });
+
   it('discovers tv with language query param', async () => {
     const seen = captureLanguage('/discover/tv');
     await client.discoverTv({ language: 'fr' });

@@ -26,6 +26,12 @@ export interface DiscoverOptions {
   language?: string;
 }
 
+export interface DiscoverMoviesOptions extends DiscoverOptions {
+  /** ISO dates, both inclusive, on TMDB's primary (first anywhere) release date. */
+  releaseDateFrom?: string;
+  releaseDateTo?: string;
+}
+
 export interface ListRequestsOptions {
   take?: number;
   skip?: number;
@@ -58,7 +64,7 @@ export interface ListUsersOptions {
 
 export interface OverseerrClient {
   search(query: string, page?: number): Promise<SearchResponse>;
-  discoverMovies(options?: DiscoverOptions): Promise<SearchResponse>;
+  discoverMovies(options?: DiscoverMoviesOptions): Promise<SearchResponse>;
   discoverTv(options?: DiscoverOptions): Promise<SearchResponse>;
   getTrending(page?: number): Promise<SearchResponse>;
   getMovie(movieId: number): Promise<MovieDetails>;
@@ -101,7 +107,12 @@ export function createOverseerrClient(config: InstanceConfig): OverseerrClient {
 
   return {
     search: (query, page) => http.get('/search', { query, page }),
-    discoverMovies: (options) => http.get('/discover/movies', { ...options }),
+    discoverMovies: ({ releaseDateFrom, releaseDateTo, ...options } = {}) =>
+      http.get('/discover/movies', {
+        ...options,
+        primaryReleaseDateGte: releaseDateFrom,
+        primaryReleaseDateLte: releaseDateTo,
+      }),
     discoverTv: (options) => http.get('/discover/tv', { ...options }),
     getTrending: (page) => http.get('/discover/trending', { page }),
     getMovie: (movieId) => http.get(`/movie/${movieId}`),
