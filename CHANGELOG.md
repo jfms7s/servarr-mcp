@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.2.0 (2026-12-30)
+
+A release-date filter for TMDB discovery. No breaking changes; tool names and counts are unchanged.
+
+### Added
+
+- `overseerr_discover_movies` takes `releaseDateFrom` and `releaseDateTo` (`YYYY-MM-DD`, both inclusive), so a model can ask for the popular movies of one month. The date is TMDB's first release anywhere, in cinemas or on streaming.
+
+### Fixed
+
+- A tool description names another product's tool only when that tool is registered.
+
 ## v2.1.0 (2026-12-21)
 
 MCP prompts and server instructions, Sonarr monitoring controls, and descriptions that steer models to the library tools. No breaking changes; tool names and counts are unchanged.
