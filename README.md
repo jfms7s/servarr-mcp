@@ -346,7 +346,7 @@ Overseerr and Jellyseerr merged into [Seerr](https://github.com/seerr-team/seerr
 | Tool | Purpose |
 |------|---------|
 | `overseerr_search` | Search Overseerr for movies, TV shows, and people by title |
-| `overseerr_discover_movies` | Discover popular and upcoming movies from TMDB |
+| `overseerr_discover_movies` | Discover popular movies from TMDB, optionally by genre and by release date (`releaseDateFrom` and `releaseDateTo`, both inclusive) |
 | `overseerr_discover_tv` | Discover popular and upcoming TV shows from TMDB |
 | `overseerr_get_trending` | List currently trending movies and TV shows |
 | `overseerr_get_movie` | Get a summary of Overseerr/TMDB details for one movie (titles, truncated overview, dates, runtime, votes, genres, request/availability status, Rotten Tomatoes and IMDb ratings) |
