@@ -100,7 +100,7 @@ exports[`arr tool surface > keeps every Radarr tool as it is 1`] = `
     "name": "radarr_lookup_movie",
   },
   {
-    "description": "Add a new movie to Radarr. Get tmdbId from radarr_lookup_movie, qualityProfileId and rootFolderPath from radarr_list_options. Household requests go through Overseerr (overseerr_create_request) so they're tracked and approved; use radarr_add_movie / sonarr_add_series for direct adds by the owner.",
+    "description": "Add a new movie to Radarr. Get tmdbId from radarr_lookup_movie, qualityProfileId and rootFolderPath from radarr_list_options.",
     "effect": "write",
     "input": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -690,7 +690,7 @@ exports[`arr tool surface > keeps every Radarr tool as it is 1`] = `
     "name": "radarr_search_releases",
   },
   {
-    "description": "Download a release from a previous search. Note two caveats: (a) Radarr grabs from its cached search results, which expire after about 30 minutes — if the grab fails, run radarr_search_releases again first. (b) Grabbing a rejected release overrides Radarr's decision to DOWNLOAD it, not necessarily its decision to IMPORT it — the rejection reasons (e.g. not an upgrade, quality not wanted in profile) can still block import, leaving the item stuck in the queue. This starts a real download that Radarr tracks and imports (unlike prowlarr_grab_release, which bypasses Radarr).",
+    "description": "Download a release from a previous search. Note two caveats: (a) Radarr grabs from its cached search results, which expire after about 30 minutes — if the grab fails, run radarr_search_releases again first. (b) Grabbing a rejected release overrides Radarr's decision to DOWNLOAD it, not necessarily its decision to IMPORT it — the rejection reasons (e.g. not an upgrade, quality not wanted in profile) can still block import, leaving the item stuck in the queue. This starts a real download that Radarr tracks and imports.",
     "effect": "destructive",
     "input": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -988,7 +988,7 @@ exports[`arr tool surface > keeps every Sonarr tool as it is 1`] = `
     "name": "sonarr_lookup_series",
   },
   {
-    "description": "Add a new series to Sonarr. Get tvdbId from sonarr_lookup_series, qualityProfileId and rootFolderPath from sonarr_list_options. Household requests go through Overseerr (overseerr_create_request) so they're tracked and approved; use radarr_add_movie / sonarr_add_series for direct adds by the owner.",
+    "description": "Add a new series to Sonarr. Get tvdbId from sonarr_lookup_series, qualityProfileId and rootFolderPath from sonarr_list_options.",
     "effect": "write",
     "input": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1713,7 +1713,7 @@ exports[`arr tool surface > keeps every Sonarr tool as it is 1`] = `
     "name": "sonarr_search_releases",
   },
   {
-    "description": "Download a release via Sonarr. Grab uses cached search results (expire ~30 minutes); if grab fails, run sonarr_search_releases again. Grab overrides Sonarr's decision to DOWNLOAD but rejections can still block IMPORT, leaving items stuck in queue. Starts a real download tracked and imported by Sonarr (unlike prowlarr_grab_release, which bypasses Sonarr).",
+    "description": "Download a release via Sonarr. Grab uses cached search results (expire ~30 minutes); if grab fails, run sonarr_search_releases again. Grab overrides Sonarr's decision to DOWNLOAD but rejections can still block IMPORT, leaving items stuck in queue. Starts a real download tracked and imported by Sonarr.",
     "effect": "destructive",
     "input": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",

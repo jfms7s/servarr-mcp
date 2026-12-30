@@ -142,8 +142,7 @@ export function createTransmissionTools(client: TransmissionClient): ToolDefinit
       description:
         'Remove one torrent from Transmission. Without confirm: true nothing is removed and the ' +
         'torrent is returned as a preview. deleteData: true also deletes the downloaded files from ' +
-        'disk, which an arr that has not imported them yet will lose; by default the files stay. ' +
-        'To drop a stuck arr queue item, prefer sonarr_delete_queue_item / radarr_delete_queue_item.',
+        'disk, which an arr that has not imported them yet will lose; by default the files stay.',
       inputSchema: {
         hash,
         deleteData: z

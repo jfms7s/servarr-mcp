@@ -2,6 +2,8 @@
 // requests) overlaps Sonarr/Radarr (the user's library), each side names the other, so a small
 // model asked "what came out this week" reaches for the library calendar, not TMDB discovery.
 import { describe, expect, it } from 'vitest';
+import type { ServarrConfig } from '../src/config.js';
+import { TOOL_GROUPS } from '../src/mcp/groups.js';
 import { buildTools } from '../src/tools.js';
 import {
   TOOL_NAME,
@@ -27,9 +29,19 @@ describe('tool descriptions', () => {
     }
   });
 
-  it.each([
-    ['overseerr only', { ...base, overseerr: instance }],
+  it.each<[string, ServarrConfig]>([
+    ...(['sonarr', 'radarr', 'prowlarr', 'overseerr', 'transmission'] as const).map(
+      (product): [string, ServarrConfig] => [`${product} only`, { ...base, [product]: instance }],
+    ),
     ['radarr and overseerr', { ...base, radarr: instance, overseerr: instance }],
+    ...TOOL_GROUPS.map((group): [string, ServarrConfig] => [
+      `every product, ${group} group only`,
+      { ...everything, toolSelection: { readOnly: false, groups: [{ product: '*', group }] } },
+    ]),
+    [
+      'every product, read-only',
+      { ...everything, toolSelection: { ...everything.toolSelection, readOnly: true } },
+    ],
     [
       'overseerr with the sonarr groups off',
       {
@@ -43,15 +55,62 @@ describe('tool descriptions', () => {
         },
       },
     ],
-  ])('point Overseerr only at library tools that are registered (%s)', (_label, config) => {
+  ])("name another product's tool only when it is registered (%s)", (_label, config) => {
     const configured = buildTools(config);
     const names = new Set(configured.map((tool) => tool.name));
-    for (const tool of configured.filter((t) => t.name.startsWith('overseerr_'))) {
-      for (const mentioned of tool.description.match(/\b(?:sonarr|radarr)_[a-z_]+/g) ?? []) {
-        if (tool.name === 'overseerr_create_request') continue; // older cross-reference, logged separately
+    for (const tool of configured) {
+      const own = tool.name.slice(0, tool.name.indexOf('_') + 1);
+      for (const mentioned of tool.description.match(TOOL_NAME) ?? []) {
+        if (mentioned.startsWith(own)) continue;
         expect(names, `${tool.name} mentions ${mentioned}`).toContain(mentioned);
       }
     }
+  });
+
+  it('keep every cross-product sentence when everything is configured', () => {
+    const household =
+      "Household requests go through Overseerr (overseerr_create_request) so they're tracked " +
+      'and approved; use radarr_add_movie / sonarr_add_series for direct adds by the owner.';
+    for (const name of ['overseerr_create_request', 'sonarr_add_series', 'radarr_add_movie']) {
+      expect(descriptionOf(name)).toContain(household);
+    }
+    expect(descriptionOf('prowlarr_grab_release')).toContain(
+      'For a TV episode or movie, use sonarr_grab_release or radarr_grab_release instead.',
+    );
+    expect(descriptionOf('sonarr_grab_release')).toContain(
+      'imported by Sonarr (unlike prowlarr_grab_release, which bypasses Sonarr).',
+    );
+    expect(descriptionOf('radarr_grab_release')).toContain(
+      'tracks and imports (unlike prowlarr_grab_release, which bypasses Radarr).',
+    );
+    expect(descriptionOf('transmission_remove_torrent')).toContain(
+      'To drop a stuck arr queue item, prefer sonarr_delete_queue_item / radarr_delete_queue_item.',
+    );
+  });
+
+  it('keep the warnings when the other product is not configured', () => {
+    for (const [product, warning] of [
+      ['sonarr', 'Starts a real download tracked and imported by Sonarr.'],
+      ['radarr', 'This starts a real download that Radarr tracks and imports.'],
+    ] as const) {
+      const grab = findTool(
+        buildTools({ ...base, [product]: instance }),
+        `${product}_grab_release`,
+      );
+      expect(grab.description.endsWith(warning), grab.description).toBe(true);
+    }
+    const prowlarr = buildTools({ ...base, prowlarr: instance });
+    expect(findTool(prowlarr, 'prowlarr_grab_release').description).toContain(
+      'This bypasses Sonarr and Radarr: they will not track or import the download.',
+    );
+  });
+
+  it.each([
+    ['sonarr', 'For a TV episode, use sonarr_grab_release instead.'],
+    ['radarr', 'For a movie, use radarr_grab_release instead.'],
+  ] as const)('send only the media type %s handles to its grab', (product, sentence) => {
+    const configured = buildTools({ ...base, prowlarr: instance, [product]: instance });
+    expect(findTool(configured, 'prowlarr_grab_release').description).toContain(sentence);
   });
 
   it('names only the registered library tool when one arr is configured', () => {
