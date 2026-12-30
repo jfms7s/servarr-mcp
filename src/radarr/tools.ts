@@ -197,8 +197,7 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
       group: 'add',
       description:
         'Add a new movie to Radarr. Get tmdbId from radarr_lookup_movie, qualityProfileId ' +
-        'and rootFolderPath from radarr_list_options. ' +
-        "Household requests go through Overseerr (overseerr_create_request) so they're tracked and approved; use radarr_add_movie / sonarr_add_series for direct adds by the owner.",
+        'and rootFolderPath from radarr_list_options.',
       inputSchema: {
         title: z.string().describe('Movie title'),
         tmdbId: z.number().int().describe('TMDB id, from radarr_lookup_movie'),
@@ -601,8 +600,7 @@ export function createRadarrTools(client: RadarrClient): ToolDefinition[] {
         "(b) Grabbing a rejected release overrides Radarr's decision to DOWNLOAD it, not necessarily " +
         'its decision to IMPORT it — the rejection reasons (e.g. not an upgrade, quality not wanted in profile) ' +
         'can still block import, leaving the item stuck in the queue. ' +
-        'This starts a real download that Radarr tracks and imports (unlike prowlarr_grab_release, ' +
-        'which bypasses Radarr).',
+        'This starts a real download that Radarr tracks and imports.',
     ),
 
     createUnmappedFoldersTool(

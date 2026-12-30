@@ -238,8 +238,7 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
       group: 'add',
       description:
         'Add a new series to Sonarr. Get tvdbId from sonarr_lookup_series, qualityProfileId ' +
-        'and rootFolderPath from sonarr_list_options. ' +
-        "Household requests go through Overseerr (overseerr_create_request) so they're tracked and approved; use radarr_add_movie / sonarr_add_series for direct adds by the owner.",
+        'and rootFolderPath from sonarr_list_options.',
       inputSchema: {
         title: z.string().describe('Series title'),
         tvdbId: z.number().int().describe('TheTVDB id, from sonarr_lookup_series'),
@@ -728,7 +727,7 @@ export function createSonarrTools(client: SonarrClient): ToolDefinition[] {
     createGrabReleaseTool(
       client,
       'sonarr',
-      "Download a release via Sonarr. Grab uses cached search results (expire ~30 minutes); if grab fails, run sonarr_search_releases again. Grab overrides Sonarr's decision to DOWNLOAD but rejections can still block IMPORT, leaving items stuck in queue. Starts a real download tracked and imported by Sonarr (unlike prowlarr_grab_release, which bypasses Sonarr).",
+      "Download a release via Sonarr. Grab uses cached search results (expire ~30 minutes); if grab fails, run sonarr_search_releases again. Grab overrides Sonarr's decision to DOWNLOAD but rejections can still block IMPORT, leaving items stuck in queue. Starts a real download tracked and imported by Sonarr.",
     ),
 
     defineTool({
